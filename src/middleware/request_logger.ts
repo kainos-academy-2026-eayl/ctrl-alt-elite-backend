@@ -21,17 +21,48 @@ export function requestLogger(
   }
 
   const start = process.hrtime.bigint();
-  res.on('finish', () => {
+  let routePath: string | undefined;
+  let route = req.route;
+  Object.defineProperty(req, 'route', {
+    configurable: true,
+    enumerable: true,
+    get: () => route,
+    set: (matchedRoute: Request['route']) => {
+      route = matchedRoute;
+      if (matchedRoute && typeof matchedRoute.path === 'string') {
+        routePath = `${req.baseUrl}${matchedRoute.path}`;
+      }
+    },
+  });
+
+  let finalized = false;
+  const finalize = (interrupted = false) => {
+    if (finalized) return;
+    finalized = true;
     const status = res.statusCode;
-    logRequest(status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info', {
-      correlationId,
-      method: req.method,
-      // Route pattern (e.g. /api/products/:id) so ids and query strings are never logged
-      path: req.route ? `${req.baseUrl}${req.route.path}` : req.path,
-      status,
-      durationMs:
-        Math.round(Number(process.hrtime.bigint() - start) / 1e4) / 100,
-    });
+    logRequest(
+      interrupted
+        ? 'warn'
+        : status >= 500
+          ? 'error'
+          : status >= 400
+            ? 'warn'
+            : 'info',
+      {
+        correlationId,
+        method: req.method,
+        // Route pattern (e.g. /api/products/:id) so ids and query strings are never logged
+        path: routePath ?? 'unmatched',
+        status: interrupted ? null : status,
+        ...(interrupted ? { interrupted: true } : {}),
+        durationMs:
+          Math.round(Number(process.hrtime.bigint() - start) / 1e4) / 100,
+      },
+    );
+  };
+  res.on('finish', () => finalize());
+  res.on('close', () => {
+    if (!res.writableFinished) finalize(true);
   });
   next();
 }
