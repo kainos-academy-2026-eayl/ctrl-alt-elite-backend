@@ -117,6 +117,7 @@ export function createApp(
     }
     const registration = validateRegistration(req.body);
     const user = await registerUser(database, registration);
+    console.log(JSON.stringify({ event: 'user_registered' }));
     res.status(201).json({ user });
   });
 
@@ -129,10 +130,12 @@ export function createApp(
     }
     const authenticated = await authenticateUser(database, req.body);
     if (!authenticated) {
+      console.log(JSON.stringify({ event: 'user_login', success: false }));
       res.status(401).json({ message: 'Incorrect email or password.' });
       return;
     }
     const token = await issueToken(authenticated.userId);
+    console.log(JSON.stringify({ event: 'user_login', success: true }));
     res.json({ ...authenticated, token });
   });
 

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { hash } from 'argon2';
+import request from 'supertest';
+import { createApp } from '../src/app';
 import { RoleNotDeterminedError } from '../src/errors/login_errors';
 import type { PrismaClient } from '../src/generated/prisma/client';
 import { authenticateUser } from '../src/service/login_service';
@@ -119,4 +121,40 @@ test('propagates database failures', async () => {
     },
   } as unknown as PrismaClient;
   await assert.rejects(authenticateUser(database, credentials), failure);
+});
+
+test('login route logs success and failure events without personal data', async (context) => {
+  const logged: string[] = [];
+  context.mock.method(console, 'log', (line: string) => logged.push(line));
+  const database = databaseReturning({
+    id: 'user-1',
+    firstName: 'Ada',
+    lastName: 'Lovelace',
+    email: 'admin@company.com',
+    passwordHash,
+    role: 'CUSTOMER',
+  });
+  const app = createApp(
+    database,
+    'http://localhost:5500',
+    'test-only-secret-with-at-least-32-bytes',
+  );
+
+  const failed = await request(app)
+    .post('/api/auth/login')
+    .send({ email: 'admin@company.com', password: 'WrongPassword1' });
+  const succeeded = await request(app)
+    .post('/api/auth/login')
+    .send({ email: 'admin@company.com', password });
+
+  assert.equal(failed.status, 401);
+  assert.equal(succeeded.status, 200);
+  assert.deepEqual(
+    logged.map((line) => JSON.parse(line)),
+    [
+      { event: 'user_login', success: false },
+      { event: 'user_login', success: true },
+    ],
+  );
+  assert.ok(logged.every((line) => !line.includes('admin@company.com')));
 });

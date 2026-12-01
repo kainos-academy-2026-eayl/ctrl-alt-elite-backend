@@ -17,6 +17,7 @@ export function createOrderController(service: OrderService) {
     placeOrder: async (req: Request, res: Response) => {
       const input = validateRequest(orderSchema, req.body);
       const result = await service.placeOrder(res.locals.userId, input);
+      console.log(JSON.stringify({ event: 'order_placed' }));
       res.status(201).location(`/api/orders/${result.order.id}`).json(result);
     },
     getOrder: async (req: Request, res: Response) => {
