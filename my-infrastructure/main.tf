@@ -8,6 +8,7 @@ resource "azurerm_container_app" "frontend" {
   resource_group_name          = module.resource_group.resource_group_name
   container_app_environment_id = module.container_app_environment.container_app_environment_id
   revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
 
   identity {
     type         = "UserAssigned"
@@ -80,6 +81,7 @@ resource "azurerm_container_app" "backend" {
   name                         = "ctrl-alt-elite-backend-cae"
   resource_group_name          = module.resource_group.resource_group_name
   container_app_environment_id = module.container_app_environment.container_app_environment_id
+  workload_profile_name        = "Consumption"
   revision_mode                = "Single"
 
   identity {
@@ -219,6 +221,16 @@ locals {
   )
 }
 
+resource "azurerm_log_analytics_workspace" "this" {
+  name                = "log-ctrl-alt-elite-${var.environment}"
+  location            = module.resource_group.resource_group_location
+  resource_group_name = module.resource_group.resource_group_name
+  sku                 = "PerGB2018"
+  retention_in_days   = 30
+  daily_quota_gb      = 1
+  tags                = local.common_tags
+}
+
 module "resource_group" {
   source = "./modules/resource-group"
 
@@ -234,6 +246,7 @@ module "container_app_environment" {
   resource_group_name            = module.resource_group.resource_group_name
   location                       = module.resource_group.resource_group_location
   tags                           = local.common_tags
+  log_analytics_workspace_id     = azurerm_log_analytics_workspace.this.id
 }
 
 resource "azurerm_user_assigned_identity" "app" {
