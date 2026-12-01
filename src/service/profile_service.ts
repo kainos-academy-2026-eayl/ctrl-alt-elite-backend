@@ -5,6 +5,7 @@ import {
   ValidationError,
 } from '../errors/appErrors';
 import { Prisma, type PrismaClient } from '../generated/prisma/client';
+import { errorName, log } from '../logger';
 import {
   MAX_PROFILE_PHOTO_BYTES,
   type ProfileUpdate,
@@ -83,10 +84,7 @@ async function preparePhoto(body: unknown): Promise<Buffer> {
       .webp({ quality: 85 })
       .toBuffer();
   } catch (error) {
-    console.warn(
-      'Profile picture rejected:',
-      error instanceof Error ? error.name : 'Unknown error',
-    );
+    log('warn', 'Profile picture rejected', { error: errorName(error) });
     throw new ValidationError([
       {
         field: 'photo',

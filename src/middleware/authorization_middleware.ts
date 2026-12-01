@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import { errors, jwtVerify, SignJWT } from 'jose';
 import type { PrismaClient } from '../generated/prisma/client';
+import { log } from '../logger';
 import { supportedRoles, type UserRole } from '../models/login_model';
 
 const issuer = 'ctrl-alt-elite-backend';
@@ -30,7 +31,8 @@ export function createAuthorization(database: PrismaClient, secret: string) {
   ): RequestHandler {
     return async (req, res, next) => {
       const denyAuthentication = () => {
-        console.warn(`${accessLabel} access denied`, {
+        log('warn', `${accessLabel} access denied`, {
+          correlationId: res.locals?.correlationId,
           reason: 'Invalid authentication',
         });
         res.setHeader('WWW-Authenticate', 'Bearer');
@@ -72,7 +74,8 @@ export function createAuthorization(database: PrismaClient, secret: string) {
         return;
       }
       if (!(roles as readonly string[]).includes(user.role)) {
-        console.warn(`${accessLabel} access denied`, {
+        log('warn', `${accessLabel} access denied`, {
+          correlationId: res.locals?.correlationId,
           reason: `${privileges} privileges required`,
         });
         res.status(403).json({

@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import { createApp } from './app';
 import { createDatabase } from './config/database_config';
+import { errorName, log } from './logger';
 
 if (!process.env.PORT) {
   throw new Error('PORT environment variable is not set');
@@ -27,7 +28,7 @@ const app = createApp(
 );
 await database.$connect();
 const server = app.listen(PORT, HOST, () => {
-  console.log(`Listening on http://${HOST}:${PORT}`);
+  log('info', `Listening on http://${HOST}:${PORT}`);
 });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
@@ -36,7 +37,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       database.$disconnect().then(
         () => process.exit(0),
         (error: unknown) => {
-          console.error('Database shutdown failed', error);
+          log('error', 'Database shutdown failed', {
+            error: errorName(error),
+          });
           process.exit(1);
         },
       );
