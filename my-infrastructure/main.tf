@@ -219,6 +219,16 @@ locals {
   )
 }
 
+resource "azurerm_log_analytics_workspace" "this" {
+  name                = "log-ctrl-alt-elite-${var.environment}"
+  location            = module.resource_group.resource_group_location
+  resource_group_name = module.resource_group.resource_group_name
+  sku                 = "PerGB2018"
+  retention_in_days   = 30 # 30 is the minimum for PerGB2018 (prod might use 90)
+  daily_quota_gb      = 1  # cost guard-rail for a training subscription
+  tags                = local.common_tags
+}
+
 module "resource_group" {
   source = "./modules/resource-group"
 
@@ -234,6 +244,7 @@ module "container_app_environment" {
   resource_group_name            = module.resource_group.resource_group_name
   location                       = module.resource_group.resource_group_location
   tags                           = local.common_tags
+  log_analytics_workspace_id     = azurerm_log_analytics_workspace.this.id
 }
 
 resource "azurerm_user_assigned_identity" "app" {

@@ -13,3 +13,8 @@ variable "location" {
 variable "tags" {
   type = map(string)
 }
+
+variable "log_analytics_workspace_id" {
+  description = "ID of the Log Analytics workspace that receives console and system logs"
+  type        = string
+}
