@@ -68,6 +68,7 @@ jobs:
       TF_VAR_frontend_image: ${{ vars.FRONTEND_IMAGE }}
       TF_VAR_frontend_origin: ${{ secrets.FRONTEND_ORIGIN }}
       TF_VAR_database_password: ${{ secrets.DATABASE_PASSWORD }}
+      TF_VAR_alert_email_address: ${{ secrets.ALERT_EMAIL_ADDRESS }}
     steps:
       - name: Check out code
         uses: actions/checkout@v4

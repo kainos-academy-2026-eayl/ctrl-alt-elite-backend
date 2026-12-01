@@ -97,3 +97,25 @@ variable "database_image" {
   type        = string
   default     = "postgres:17-alpine"
 }
+variable "alert_email_address" {
+  description = "Team email address that receives Azure Monitor alerts"
+  type        = string
+  sensitive   = true
+}
+
+variable "server_error_alert_threshold" {
+  description = "Number of HTTP 5xx responses in 5 minutes that triggers the server-error alert"
+  type        = number
+  default     = 5
+}
+
+variable "cpu_alert_threshold_percent" {
+  description = "Average CPU, as a percentage of the replica's allocated cores, that triggers the CPU alert"
+  type        = number
+  default     = 80
+
+  validation {
+    condition     = var.cpu_alert_threshold_percent > 0 && var.cpu_alert_threshold_percent <= 100
+    error_message = "CPU alert threshold must be between 1 and 100 percent."
+  }
+}
