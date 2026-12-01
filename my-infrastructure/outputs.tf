@@ -23,3 +23,13 @@ output "frontend_url" {
   value       = "https://${azurerm_container_app.frontend.name}.${module.container_app_environment.container_app_environment_default_domain}"
 }
 
+
+output "log_analytics_workspace_id" {
+  description = "Resource ID of the Log Analytics workspace (select this as the Grafana logs data source)"
+  value       = azurerm_log_analytics_workspace.this.id
+}
+
+output "application_insights_name" {
+  description = "Application Insights resource holding availability results"
+  value       = azurerm_application_insights.this.name
+}

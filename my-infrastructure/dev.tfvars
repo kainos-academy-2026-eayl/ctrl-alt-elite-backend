@@ -14,3 +14,5 @@ database_image = "postgres:17-alpine"
 tags = {
   project = "ctrl-alt-elite"
 }
+
+# alert_email_address comes from the ALERT_EMAIL_ADDRESS GitHub secret (TF_VAR_alert_email_address).
