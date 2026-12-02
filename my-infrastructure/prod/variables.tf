@@ -51,7 +51,7 @@ variable "key_vault_name" {
   type        = string
 
   validation {
-    condition     = can(regex("^[a-zA-Z][a-zA-Z0-9-]{1,22}[a-zA-Z0-9]$", var.key_vault_name))
-    error_message = "Key Vault name must be 3-24 characters, start with a letter, and use only letters, digits and hyphens."
+    condition     = can(regex("^[a-zA-Z][a-zA-Z0-9-]{1,22}[a-zA-Z0-9]$", var.key_vault_name)) && !strcontains(var.key_vault_name, "--")
+    error_message = "Key Vault name must be 3-24 characters, start with a letter, use only letters, digits and hyphens, and not contain consecutive hyphens."
   }
 }
