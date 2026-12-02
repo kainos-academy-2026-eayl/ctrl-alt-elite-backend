@@ -134,8 +134,14 @@ resource "azurerm_container_app" "backend" {
       }
 
       env {
+        # Older images don't support catalogue-only startup and must not run the full seed.
         name  = "INITIALIZE_DATABASE"
         value = "false"
+      }
+
+      env {
+        name  = "INITIALIZE_CATALOGUE_ONLY"
+        value = "true"
       }
 
       env {

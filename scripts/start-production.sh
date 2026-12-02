@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-if [ "${INITIALIZE_DATABASE:-true}" = "true" ]; then
+if [ "${INITIALIZE_DATABASE:-true}" = "true" ] || [ "${INITIALIZE_CATALOGUE_ONLY:-false}" = "true" ]; then
   attempt=1
   maximum_attempts=30
 
@@ -19,4 +19,4 @@ if [ "${INITIALIZE_DATABASE:-true}" = "true" ]; then
   node dist/seed.js
 fi
 
-exec node dist/index.js
+exec node dist/index.jsg
