@@ -19,4 +19,4 @@ if [ "${INITIALIZE_DATABASE:-true}" = "true" ] || [ "${INITIALIZE_CATALOGUE_ONLY
   node dist/seed.js
 fi
 
-exec node dist/index.jsg
+exec node dist/index.js
