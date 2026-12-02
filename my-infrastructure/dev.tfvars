@@ -11,6 +11,9 @@ acr_login_server = "acraiacademy26.azurecr.io"
 # GitHub repository variables (TF_VAR_*). Values here would override them.
 database_image = "postgres:17-alpine"
 
+# Turns on GET /api/test-error (always 500) for testing Grafana and the 5xx alert.
+enable_test_errors = true
+
 tags = {
   project = "ctrl-alt-elite"
 }

@@ -25,6 +25,8 @@ const app = createApp(
   database,
   process.env.FRONTEND_ORIGIN,
   process.env.JWT_SECRET,
+  undefined,
+  { enableTestErrors: process.env.ENABLE_TEST_ERRORS === 'true' },
 );
 await database.$connect();
 const server = app.listen(PORT, HOST, () => {

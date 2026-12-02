@@ -63,6 +63,7 @@ export function createApp(
   frontendOrigin: string,
   jwtSecret: string,
   services: AppServices = createServices(database),
+  options: { enableTestErrors?: boolean } = {},
 ): Express {
   const {
     issueToken,
@@ -94,6 +95,13 @@ export function createApp(
   app.get('/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', uptime: process.uptime() });
   });
+
+  // Deliberate 500 for checking dashboards and the 5xx alert. Dev only.
+  if (options.enableTestErrors) {
+    app.get('/api/test-error', () => {
+      throw new Error('Deliberate test error');
+    });
+  }
 
   app.use('/api', createCatalogRouter(database));
   app.use(
