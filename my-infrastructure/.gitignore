@@ -1,4 +1,5 @@
 .terraform/
+.terraform-prod/
 *.tfstate
 *.tfstate.*
 crash.log
