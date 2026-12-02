@@ -19,6 +19,7 @@ import {
 import { RoleNotDeterminedError } from '../errors/login_errors';
 import { RegistrationValidationError } from '../errors/registration_errors';
 import { Prisma } from '../generated/prisma/client';
+import { errorName, log } from '../logger';
 
 const databaseUnavailableCodes = ['P1001', 'P1002', 'P1008', 'P1017'];
 
@@ -36,6 +37,17 @@ export class ErrorHandler {
       req.path === '/api/admin/profile' ||
       req.path === '/api/admin/change-password' ||
       /^\/api\/admin\/customers\/[^/]+(?:\/password)?$/.test(req.path);
+    // Stacks are only logged for admin-managed endpoints; elsewhere error
+    // messages can contain customer data, so only the error name is kept.
+    const logFailure = (msg: string) =>
+      log('error', msg, {
+        correlationId: res.locals?.correlationId,
+        error: errorName(error),
+        stack:
+          isAdminManagedEndpoint && error instanceof Error
+            ? error.stack
+            : undefined,
+      });
     if (
       error instanceof RegistrationValidationError ||
       error instanceof CustomerValidationError ||
@@ -58,25 +70,14 @@ export class ErrorHandler {
     ) {
       res.status(404).json({ message: error.message });
     } else if (error instanceof RoleNotDeterminedError) {
-      if (isAdminManagedEndpoint) {
-        console.error('User role could not be determined', error);
-      } else {
-        console.error('User role could not be determined');
-      }
+      logFailure('User role could not be determined');
       res.status(500).json({
         message: isAdminManagedEndpoint
           ? 'Something went wrong.'
           : 'Unable to determine the account role.',
       });
     } else if (isDatabaseUnavailable(error)) {
-      console.error(
-        'Database unavailable',
-        isAdminManagedEndpoint
-          ? error
-          : error instanceof Error
-            ? error.name
-            : 'Unknown error',
-      );
+      logFailure('Database unavailable');
       res.status(isAdminManagedEndpoint ? 500 : 503).json({
         message: isAdminManagedEndpoint
           ? 'Something went wrong.'
@@ -89,7 +90,10 @@ export class ErrorHandler {
       error.code === 'P2034'
     ) {
       // A write conflict or deadlock rolled the transaction back.
-      console.error('Transaction conflict', error.code);
+      log('error', 'Transaction conflict', {
+        correlationId: res.locals?.correlationId,
+        code: error.code,
+      });
       res
         .status(503)
         .json({ message: 'Order could not be completed. Please try again.' });
@@ -117,14 +121,7 @@ export class ErrorHandler {
     ) {
       res.status(413).json({ message: 'Request body is too large.' });
     } else {
-      console.error(
-        'Request failed',
-        isAdminManagedEndpoint
-          ? error
-          : error instanceof Error
-            ? error.name
-            : 'Unknown error',
-      );
+      logFailure('Request failed');
       res.status(500).json({
         message: isAdminManagedEndpoint
           ? 'Something went wrong.'

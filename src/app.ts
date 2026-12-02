@@ -10,6 +10,7 @@ import type { PrismaClient } from './generated/prisma/client';
 import { createAuthorization } from './middleware/authorization_middleware';
 import { ErrorHandler } from './middleware/error_handler_middleware';
 import { noStore } from './middleware/no_store';
+import { requestLogger } from './middleware/request_logger';
 import { BasketRepository } from './repo/basket_repository';
 import { createAdminOrderRouter } from './routes/admin_order_routes';
 import { createAdminProductRouter } from './routes/admin_product_routes';
@@ -73,6 +74,7 @@ export function createApp(
     requireUser,
   } = createAuthorization(database, jwtSecret);
   const app = express();
+  app.use(requestLogger);
   app.use(cors({ origin: frontendOrigin }));
 
   // Product images need a larger body than the 16kb default. Mounting this

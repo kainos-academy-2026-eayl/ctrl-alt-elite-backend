@@ -123,10 +123,10 @@ for (const error of [
       { message: 'Service temporarily unavailable.' },
     ]);
     assert.equal(logger.mock.callCount(), 1);
-    assert.deepEqual(logger.mock.calls[0]?.arguments, [
-      'Database unavailable',
-      error.name,
-    ]);
+    const line = JSON.parse(String(logger.mock.calls[0]?.arguments[0]));
+    assert.equal(line.msg, 'Database unavailable');
+    assert.equal(line.error, error.name);
+    assert.equal(line.stack, undefined);
   });
 }
 
@@ -153,9 +153,12 @@ for (const error of [
     ]);
     assert.equal(next.mock.callCount(), 0);
     assert.equal(logger.mock.callCount(), 1);
-    assert.deepEqual(logger.mock.calls[0]?.arguments, [
-      'Request failed',
+    const line = JSON.parse(String(logger.mock.calls[0]?.arguments[0]));
+    assert.equal(line.msg, 'Request failed');
+    assert.equal(
+      line.error,
       error instanceof Error ? 'Error' : 'Unknown error',
-    ]);
+    );
+    assert.doesNotMatch(String(logger.mock.calls[0]?.arguments[0]), /Private/);
   });
 }
