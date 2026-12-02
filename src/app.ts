@@ -7,6 +7,7 @@ import express, {
 } from 'express';
 import { BasketController } from './controllers/basketController';
 import type { PrismaClient } from './generated/prisma/client';
+import { log } from './logger';
 import { createAuthorization } from './middleware/authorization_middleware';
 import { ErrorHandler } from './middleware/error_handler_middleware';
 import { noStore } from './middleware/no_store';
@@ -117,6 +118,10 @@ export function createApp(
     }
     const registration = validateRegistration(req.body);
     const user = await registerUser(database, registration);
+    log('info', 'user_registered', {
+      event: 'user_registered',
+      correlationId: res.locals.correlationId,
+    });
     res.status(201).json({ user });
   });
 
@@ -129,10 +134,20 @@ export function createApp(
     }
     const authenticated = await authenticateUser(database, req.body);
     if (!authenticated) {
+      log('info', 'user_login', {
+        event: 'user_login',
+        success: false,
+        correlationId: res.locals.correlationId,
+      });
       res.status(401).json({ message: 'Incorrect email or password.' });
       return;
     }
     const token = await issueToken(authenticated.userId);
+    log('info', 'user_login', {
+      event: 'user_login',
+      success: true,
+      correlationId: res.locals.correlationId,
+    });
     res.json({ ...authenticated, token });
   });
 

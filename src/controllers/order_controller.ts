@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { log } from '../logger';
 import { validateRequest } from '../middleware/validateRequest';
 import { OrderParamsSchema, orderSchema } from '../models/order_model';
 import type { OrderService } from '../service/order_service';
@@ -17,6 +18,10 @@ export function createOrderController(service: OrderService) {
     placeOrder: async (req: Request, res: Response) => {
       const input = validateRequest(orderSchema, req.body);
       const result = await service.placeOrder(res.locals.userId, input);
+      log('info', 'order_placed', {
+        event: 'order_placed',
+        correlationId: res.locals.correlationId,
+      });
       res.status(201).location(`/api/orders/${result.order.id}`).json(result);
     },
     getOrder: async (req: Request, res: Response) => {
