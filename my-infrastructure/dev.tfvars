@@ -11,6 +11,11 @@ acr_login_server = "acraiacademy26.azurecr.io"
 # GitHub repository variables (TF_VAR_*). Values here would override them.
 database_image = "postgres:17-alpine"
 
+frontend_app_name       = "ctrl-alt-elite-frontend-cae"
+backend_app_name        = "ctrl-alt-elite-backend-cae"
+key_vault_name          = "CtrlVaultElite"
+enable_practice_storage = true
+
 tags = {
   project = "ctrl-alt-elite"
 }

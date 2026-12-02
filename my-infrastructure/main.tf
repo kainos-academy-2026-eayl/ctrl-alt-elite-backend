@@ -4,7 +4,7 @@
 # -----------------------------------------------------------------------------
 
 resource "azurerm_container_app" "frontend" {
-  name                         = "ctrl-alt-elite-frontend-cae"
+  name                         = var.frontend_app_name
   resource_group_name          = module.resource_group.resource_group_name
   container_app_environment_id = module.container_app_environment.container_app_environment_id
   revision_mode                = "Single"
@@ -26,8 +26,8 @@ resource "azurerm_container_app" "frontend" {
   }
 
   template {
-    min_replicas = 1
-    max_replicas = 1
+    min_replicas = var.frontend_replicas.min
+    max_replicas = var.frontend_replicas.max
 
     container {
       name   = "frontend"
@@ -59,6 +59,14 @@ resource "azurerm_container_app" "frontend" {
         name        = "JWT_SECRET"
         secret_name = "jwt-secret"
       }
+
+      dynamic "env" {
+        for_each = var.feature_flags
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
     }
   }
 
@@ -78,7 +86,7 @@ resource "azurerm_container_app" "frontend" {
 
 
 resource "azurerm_container_app" "backend" {
-  name                         = "ctrl-alt-elite-backend-cae"
+  name                         = var.backend_app_name
   resource_group_name          = module.resource_group.resource_group_name
   container_app_environment_id = module.container_app_environment.container_app_environment_id
   workload_profile_name        = "Consumption"
@@ -114,8 +122,8 @@ resource "azurerm_container_app" "backend" {
   }
 
   template {
-    min_replicas = 1
-    max_replicas = 1
+    min_replicas = var.backend_replicas.min
+    max_replicas = var.backend_replicas.max
 
     volume {
       name         = "postgres-data"
@@ -257,6 +265,8 @@ resource "azurerm_user_assigned_identity" "app" {
 }
 
 resource "azurerm_storage_account" "practice" {
+  count = var.enable_practice_storage ? 1 : 0
+
   name                     = "ctrlaltdeletegroup"
   resource_group_name      = module.resource_group.resource_group_name
   location                 = module.resource_group.resource_group_location
@@ -281,8 +291,13 @@ moved {
   to   = module.resource_group.azurerm_resource_group.test
 }
 
+moved {
+  from = azurerm_storage_account.practice
+  to   = azurerm_storage_account.practice[0]
+}
+
 resource "azurerm_key_vault" "example" {
-  name                       = "CtrlVaultElite"
+  name                       = var.key_vault_name
   location                   = module.resource_group.resource_group_location
   resource_group_name        = module.resource_group.resource_group_name
   rbac_authorization_enabled = true
