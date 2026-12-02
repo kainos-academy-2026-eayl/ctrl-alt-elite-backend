@@ -70,3 +70,8 @@ variable "backend_image" {
   description = "Full ACR image reference for the backend version tested in dev"
   type        = string
 }
+
+variable "database_image" {
+  description = "Full PostgreSQL image reference from the release manifest tested in dev"
+  type        = string
+}
