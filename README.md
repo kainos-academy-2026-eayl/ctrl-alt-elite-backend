@@ -58,6 +58,24 @@ Actions tab (**Run workflow**). Do not set the images in
 not prove startup succeeded. Check the backend and database logs in Azure, then
 request `/api/products` from the backend and verify the frontend shows products.
 
+## Prod foundation
+
+[my-infrastructure/prod](my-infrastructure/prod) is a separate Terraform
+configuration with its own state key (`backend-prod.tfstate`). It creates only
+the prod resource group, Container Apps environment, managed identity and Key
+Vault. Dev's configuration and state are unchanged.
+
+From the backend repository root, with `TF_DATA_DIR` unset:
+
+```bash
+terraform -chdir=my-infrastructure/prod init -reconfigure &&
+  terraform -chdir=my-infrastructure/prod plan -var-file=prod.tfvars
+```
+
+The prod identity has no permissions yet. After the first apply, an Owner must
+grant it `AcrPull` on the registry and `Key Vault Secrets User` on the prod
+vault, using the `managed_identity_principal_id` output.
+
 ## Connecting the product frontend
 
 Run the backend on port `3001` and the frontend on port `8080`.
