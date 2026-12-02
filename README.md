@@ -69,6 +69,10 @@ PORT=3001
 FRONTEND_ORIGIN=http://localhost:8080
 ```
 
+Optionally set `ENABLE_TEST_ERRORS=true` to expose `GET /api/test-error`, which
+always returns HTTP 500. Use it to check that dashboards and the 5xx alert work.
+It is off unless set, and Terraform only allows it in the dev environment.
+
 In the frontend's `.env`, set:
 
 ```ini

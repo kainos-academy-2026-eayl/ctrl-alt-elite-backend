@@ -144,6 +144,11 @@ resource "azurerm_container_app" "backend" {
       }
 
       env {
+        name  = "ENABLE_TEST_ERRORS"
+        value = tostring(var.enable_test_errors)
+      }
+
+      env {
         name        = "DATABASE_URL"
         secret_name = "database-url"
       }

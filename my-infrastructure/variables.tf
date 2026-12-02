@@ -109,6 +109,17 @@ variable "server_error_alert_threshold" {
   default     = 5
 }
 
+variable "enable_test_errors" {
+  description = "Expose GET /api/test-error on the backend, which always returns 500, for testing dashboards and alerts"
+  type        = bool
+  default     = false
+
+  validation {
+    condition     = !var.enable_test_errors || var.environment == "dev"
+    error_message = "enable_test_errors can only be true in the dev environment."
+  }
+}
+
 variable "cpu_alert_threshold_percent" {
   description = "Average CPU, as a percentage of the replica's allocated cores, that triggers the CPU alert"
   type        = number
