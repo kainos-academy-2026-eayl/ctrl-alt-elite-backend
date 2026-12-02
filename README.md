@@ -44,7 +44,7 @@ container restart but is lost when the replica is replaced or stopped. A new
 replica starts with the seed, not a copy of the local database. Keep one replica:
 each replica has its own separate database. Do not use real or sensitive data.
 The seed includes a demo customer with a known password; use this only in an
-appropriately restricted test environment, as both app ingresses are public.
+appropriately restricted test environment, as both dev app ingresses are public.
 
 Terraform and image publishing run independently in CI. After merging backend
 image changes, wait for the **Publish image to ACR** job. Then set the
@@ -58,23 +58,37 @@ Actions tab (**Run workflow**). Do not set the images in
 not prove startup succeeded. Check the backend and database logs in Azure, then
 request `/api/products` from the backend and verify the frontend shows products.
 
-## Prod foundation
+## Prod Container Apps
 
 [my-infrastructure/prod](my-infrastructure/prod) is a separate Terraform
-configuration with its own state key (`backend-prod.tfstate`). It creates only
-the prod resource group, Container Apps environment, managed identity and Key
-Vault. Dev's configuration and state are unchanged.
+configuration with its own state key (`backend-prod.tfstate`). It manages the
+prod foundation and both Container Apps. Only the frontend has public ingress;
+it calls the backend within the same Container Apps environment.
 
-From the backend repository root, with `TF_DATA_DIR` unset:
+Before deploying the apps:
+
+- Grant `id-ctrl-alt-elite-prod` `AcrPull` on the registry and
+  `Key Vault Secrets User` on `CtrlVaultElite-Prod`. These grants are managed
+  outside Terraform.
+- Add `jwt-secret` (shared by both prod apps, not reused from dev) and
+  `database-url` to the prod vault. Terraform references their URLs, not their
+  values.
+- Make sure the existing prod database is reachable from the Container Apps
+  environment and has the schema for the chosen backend image. The prod app
+  does not run migrations or seed demo data at startup.
+
+From the backend repository root, with `TF_DATA_DIR` unset, set
+`TF_VAR_frontend_image` and `TF_VAR_backend_image` to the full ACR references
+for the versions tested in dev (use digests or commit-SHA tags, not `latest`).
+Then run:
 
 ```bash
 terraform -chdir=my-infrastructure/prod init -reconfigure &&
   terraform -chdir=my-infrastructure/prod plan -var-file=prod.tfvars
 ```
 
-The prod identity has no permissions yet. After the first apply, an Owner must
-grant it `AcrPull` on the registry and `Key Vault Secrets User` on the prod
-vault, using the `managed_identity_principal_id` output.
+After deployment, check `/health` and `/api/products` via the `frontend_url`
+output, and confirm the backend's ingress is internal.
 
 ## Connecting the product frontend
 

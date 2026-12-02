@@ -55,3 +55,18 @@ variable "key_vault_name" {
     error_message = "Key Vault name must be 3-24 characters, start with a letter, use only letters, digits and hyphens, and not contain consecutive hyphens."
   }
 }
+
+variable "acr_login_server" {
+  description = "Azure Container Registry login server for the prod images"
+  type        = string
+}
+
+variable "frontend_image" {
+  description = "Full ACR image reference for the frontend version tested in dev"
+  type        = string
+}
+
+variable "backend_image" {
+  description = "Full ACR image reference for the backend version tested in dev"
+  type        = string
+}

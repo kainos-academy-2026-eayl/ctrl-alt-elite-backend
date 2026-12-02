@@ -1,0 +1,154 @@
+locals {
+  frontend_app_name = "ctrl-alt-elite-frontend-prod"
+  frontend_url      = "https://${local.frontend_app_name}.${azurerm_container_app_environment.prod.default_domain}"
+  vault_uri         = trimsuffix(azurerm_key_vault.this.vault_uri, "/")
+}
+
+resource "azurerm_container_app" "frontend" {
+  name                         = local.frontend_app_name
+  resource_group_name          = module.resource_group.resource_group_name
+  container_app_environment_id = azurerm_container_app_environment.prod.id
+  revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.app.id]
+  }
+
+  registry {
+    server   = var.acr_login_server
+    identity = azurerm_user_assigned_identity.app.id
+  }
+
+  secret {
+    name                = "jwt-secret"
+    key_vault_secret_id = "${local.vault_uri}/secrets/jwt-secret"
+    identity            = azurerm_user_assigned_identity.app.id
+  }
+
+  template {
+    min_replicas = 1
+    max_replicas = 1
+
+    container {
+      name   = "frontend"
+      image  = var.frontend_image
+      cpu    = 0.25
+      memory = "0.5Gi"
+
+      env {
+        name  = "PORT"
+        value = "3000"
+      }
+
+      env {
+        name  = "TRUST_PROXY"
+        value = "true"
+      }
+
+      env {
+        name  = "BACKEND_ORIGIN"
+        value = "https://${azurerm_container_app.backend.name}.internal.${azurerm_container_app_environment.prod.default_domain}"
+      }
+
+      env {
+        name        = "JWT_SECRET"
+        secret_name = "jwt-secret"
+      }
+    }
+  }
+
+  ingress {
+    external_enabled           = true
+    allow_insecure_connections = false
+    target_port                = 3000
+
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+
+  tags = local.common_tags
+}
+
+resource "azurerm_container_app" "backend" {
+  name                         = "ctrl-alt-elite-backend-prod"
+  resource_group_name          = module.resource_group.resource_group_name
+  container_app_environment_id = azurerm_container_app_environment.prod.id
+  revision_mode                = "Single"
+  workload_profile_name        = "Consumption"
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.app.id]
+  }
+
+  registry {
+    server   = var.acr_login_server
+    identity = azurerm_user_assigned_identity.app.id
+  }
+
+  secret {
+    name                = "jwt-secret"
+    key_vault_secret_id = "${local.vault_uri}/secrets/jwt-secret"
+    identity            = azurerm_user_assigned_identity.app.id
+  }
+
+  secret {
+    name                = "database-url"
+    key_vault_secret_id = "${local.vault_uri}/secrets/database-url"
+    identity            = azurerm_user_assigned_identity.app.id
+  }
+
+  template {
+    min_replicas = 1
+    max_replicas = 1
+
+    container {
+      name   = "backend"
+      image  = var.backend_image
+      cpu    = 0.25
+      memory = "0.5Gi"
+
+      env {
+        name  = "PORT"
+        value = "3001"
+      }
+
+      env {
+        name  = "FRONTEND_ORIGIN"
+        value = local.frontend_url
+      }
+
+      env {
+        name  = "INITIALIZE_DATABASE"
+        value = "false"
+      }
+
+      env {
+        name        = "DATABASE_URL"
+        secret_name = "database-url"
+      }
+
+      env {
+        name        = "JWT_SECRET"
+        secret_name = "jwt-secret"
+      }
+    }
+  }
+
+  ingress {
+    external_enabled           = false
+    allow_insecure_connections = false
+    target_port                = 3001
+
+    traffic_weight {
+      latest_revision = true
+      percentage      = 100
+    }
+  }
+
+  tags = local.common_tags
+}
