@@ -33,7 +33,7 @@ remote-state container and permissions to manage its Azure resources; `AcrPush`
 alone is insufficient. Only main pushes apply, but trusted PR runs using this
 identity receive the same Azure permissions, so protect workflow changes.
 
-## Azure proof-of-concept database
+## Azure dev proof-of-concept database
 
 The backend Container App runs PostgreSQL 17 as a sidecar in the same replica.
 The backend connects to it at `127.0.0.1:5432` and applies Prisma migrations
@@ -65,30 +65,37 @@ configuration with its own state key (`backend-prod.tfstate`). It manages the
 prod foundation and both Container Apps. Only the frontend has public ingress;
 it calls the backend within the same Container Apps environment.
 
+For the academy demo, the backend runs PostgreSQL as a sidecar in the same
+replica, without database ingress. Keep one replica: `EmptyDir` storage is
+lost when the replica is replaced or stopped. Do not store real or sensitive
+data in this database.
+
 Before deploying the apps:
 
 - Grant `id-ctrl-alt-elite-prod` `AcrPull` on the registry and
   `Key Vault Secrets User` on `CtrlVaultElite-Prod`. These grants are managed
   outside Terraform.
-- Add `jwt-secret` (shared by both prod apps, not reused from dev) and
-  `database-url` to the prod vault. Terraform references their URLs, not their
-  values.
-- Make sure the existing prod database is reachable from the Container Apps
-  environment and has the schema for the chosen backend image. The prod app
-  does not run migrations or seed demo data at startup.
+- Set `jwt-secret` (shared by both prod apps, not reused from dev) and a fresh
+  `postgres-password` in the prod vault. Set `database-url` to
+  `postgresql://ctrl_alt_elite_prod:<encoded-password>@127.0.0.1:5432/ctrl_alt_elite_prod`,
+  substituting the same password in URL-encoded form. Terraform references the
+  secret URLs, not their values.
 
 From the backend repository root, with `TF_DATA_DIR` unset, set
-`TF_VAR_frontend_image` and `TF_VAR_backend_image` to the full ACR references
-for the versions tested in dev (use digests or commit-SHA tags, not `latest`).
-Then run:
+`TF_VAR_frontend_image`, `TF_VAR_backend_image`, and `TF_VAR_database_image`
+to the full image references from the release manifest tested in dev. Then
+run:
 
 ```bash
 terraform -chdir=my-infrastructure/prod init -reconfigure &&
   terraform -chdir=my-infrastructure/prod plan -var-file=prod.tfvars
 ```
 
-After deployment, check `/health` and `/api/products` via the `frontend_url`
-output, and confirm the backend's ingress is internal.
+Prod skips migrations and demo seeding at startup. After deployment, wait for
+PostgreSQL to start, then open the Azure Container App console for the `backend`
+container and run `npm run db:deploy`. Repeat this when the replica is replaced
+and starts with a fresh database. Check `/health` and `/api/products` via
+the `frontend_url` output and confirm the backend's ingress is internal.
 
 ## Connecting the product frontend
 
