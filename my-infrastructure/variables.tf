@@ -97,6 +97,61 @@ variable "database_image" {
   type        = string
   default     = "postgres:17-alpine"
 }
+
+variable "frontend_app_name" {
+  description = "Frontend Container App name (dev keeps its original name so it is not replaced)"
+  type        = string
+}
+
+variable "backend_app_name" {
+  description = "Backend Container App name (dev keeps its original name so it is not replaced)"
+  type        = string
+}
+
+variable "key_vault_name" {
+  description = "Key Vault name; must be globally unique across Azure"
+  type        = string
+
+  validation {
+    condition     = can(regex("^[a-zA-Z][a-zA-Z0-9-]{1,22}[a-zA-Z0-9]$", var.key_vault_name))
+    error_message = "Key Vault name must be 3-24 characters, start with a letter, and use only letters, digits and hyphens."
+  }
+}
+
+variable "frontend_replicas" {
+  description = "Minimum and maximum frontend replicas"
+  type        = object({ min = number, max = number })
+  default     = { min = 1, max = 1 }
+
+  validation {
+    condition     = var.frontend_replicas.min >= 0 && var.frontend_replicas.min <= var.frontend_replicas.max
+    error_message = "Frontend replicas: min must be 0 or more and not exceed max."
+  }
+}
+
+variable "backend_replicas" {
+  description = "Minimum and maximum backend replicas"
+  type        = object({ min = number, max = number })
+  default     = { min = 1, max = 1 }
+
+  validation {
+    condition     = var.backend_replicas.min <= var.backend_replicas.max && var.backend_replicas.max == 1
+    error_message = "Backend must run at most 1 replica while the database is a sidecar."
+  }
+}
+
+variable "feature_flags" {
+  description = "Environment-specific feature flags, added to the frontend as environment variables"
+  type        = map(string)
+  default     = {}
+}
+
+variable "enable_practice_storage" {
+  description = "Create the Terraform practice storage account (dev only)"
+  type        = bool
+  default     = false
+}
+
 variable "alert_email_address" {
   description = "Team email address that receives Azure Monitor alerts"
   type        = string
