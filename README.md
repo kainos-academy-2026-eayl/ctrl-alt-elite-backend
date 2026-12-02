@@ -82,20 +82,24 @@ Before deploying the apps:
   secret URLs, not their values.
 
 From the backend repository root, with `TF_DATA_DIR` unset, set
-`TF_VAR_frontend_image`, `TF_VAR_backend_image`, and `TF_VAR_database_image`
-to the full image references from the release manifest tested in dev. Then
-run:
+`TF_VAR_frontend_image` and `TF_VAR_backend_image` to the full ACR references
+for the versions tested in dev (use digests or commit-SHA tags, not `latest`).
+Use a backend image built with `INITIALIZE_CATALOGUE_ONLY` support. Set
+`TF_VAR_database_image` to the dev PostgreSQL image (`postgres:17-alpine`).
+Then run:
 
 ```bash
 terraform -chdir=my-infrastructure/prod init -reconfigure &&
   terraform -chdir=my-infrastructure/prod plan -var-file=prod.tfvars
 ```
 
-Prod skips migrations and demo seeding at startup. After deployment, wait for
-PostgreSQL to start, then open the Azure Container App console for the `backend`
-container and run `npm run db:deploy`. Repeat this when the replica is replaced
-and starts with a fresh database. Check `/health` and `/api/products` via
-the `frontend_url` output and confirm the backend's ingress is internal.
+At startup the prod backend waits for PostgreSQL, applies migrations and
+loads missing sample products and translations without overwriting existing
+rows or creating the demo customer. A replacement replica starts with the
+sample catalogue, not a copy of the previous database. Older backend images
+ignore `INITIALIZE_CATALOGUE_ONLY` and still need manual initialization.
+After deployment, check `/health` and `/api/products` via the `frontend_url`
+output and confirm the backend's ingress is internal.
 
 ## Connecting the product frontend
 

@@ -4,8 +4,6 @@ import { hash } from 'argon2';
 import { createDatabase } from '../src/config/database_config';
 import { PRODUCT_TRANSLATIONS } from './product_translations';
 
-const DEMO_PASSWORD_HASH = await hash('password');
-
 const products = [
   {
     id: '99a89432-b64d-4c54-b6af-71591fdb0a01',
@@ -325,24 +323,27 @@ const catalogue_products = catalogue_rows.map(
 );
 
 const database = createDatabase();
+const catalogueOnly = process.env.INITIALIZE_CATALOGUE_ONLY === 'true';
 
 try {
-  await database.user.upsert({
-    where: { email: 'demo@example.com' },
-    create: {
-      id: 'stable-user-id',
-      firstName: 'Demo',
-      lastName: 'Customer',
-      email: 'demo@example.com',
-      passwordHash: DEMO_PASSWORD_HASH,
-    },
-    update: {},
-  });
+  if (!catalogueOnly) {
+    await database.user.upsert({
+      where: { email: 'demo@example.com' },
+      create: {
+        id: 'stable-user-id',
+        firstName: 'Demo',
+        lastName: 'Customer',
+        email: 'demo@example.com',
+        passwordHash: await hash('password'),
+      },
+      update: {},
+    });
+  }
   for (const product of products) {
     await database.product.upsert({
       where: { id: product.id },
       create: product,
-      update: product,
+      update: catalogueOnly ? {} : product,
     });
   }
   console.log(`Seeded ${products.length} placeholder products.`);
@@ -351,7 +352,7 @@ try {
     await database.product.upsert({
       where: { id: product.id },
       create: product,
-      update: product,
+      update: catalogueOnly ? {} : product,
     });
   }
   console.log(`Seeded ${testing_product_upload.length} testing products.`);
@@ -360,7 +361,7 @@ try {
     await database.product.upsert({
       where: { id: product.id },
       create: product,
-      update: product,
+      update: catalogueOnly ? {} : product,
     });
   }
   console.log(
@@ -371,7 +372,7 @@ try {
     await database.product.upsert({
       where: { id: product.id },
       create: product,
-      update: product,
+      update: catalogueOnly ? {} : product,
     });
   }
   console.log(`Seeded ${catalogue_products.length} catalogue products.`);
@@ -382,7 +383,7 @@ try {
       await database.productTranslation.upsert({
         where: { productId_locale: { productId, locale } },
         create: { productId, locale, ...text },
-        update: text,
+        update: catalogueOnly ? {} : text,
       });
       translationCount += 1;
     }
