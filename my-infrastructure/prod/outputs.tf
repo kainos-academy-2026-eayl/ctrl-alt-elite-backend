@@ -3,6 +3,11 @@ output "resource_group_name" {
   value       = module.resource_group.resource_group_name
 }
 
+output "frontend_url" {
+  description = "Public HTTPS URL of the prod frontend"
+  value       = local.frontend_url
+}
+
 output "container_app_environment_id" {
   description = "Resource ID of the prod Container App Environment"
   value       = azurerm_container_app_environment.prod.id
