@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   cleanup:
-    name: Remove images older than 20 days
+    name: Remove images older than 7 days
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

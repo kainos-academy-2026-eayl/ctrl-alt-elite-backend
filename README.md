@@ -38,7 +38,7 @@ identity receive the same Azure permissions, so protect workflow changes.
 [The ACR cleanup workflow](.github/workflows/acr-cleanup.yml) runs every night
 at 23:00 UTC. It examines the `ctrl-alt-elite-frontend` and
 `ctrl-alt-elite-backend` repositories and deletes only manifests that are
-older than 20 days and whose immutable digest is not referenced by a supported
+older than 7 days and whose immutable digest is not referenced by a supported
 deployment.
 
 The workflow lists every Container App visible to the Azure identity, checks
@@ -54,7 +54,7 @@ taken in the affected repository until the mutable revision is removed.
 
 The workflow also reads every retained OCI image index or Docker manifest list and
 recursively protects its child platform manifests, including children of
-indexes retained only because they are less than 20 days old. The run aborts
+indexes retained only because they are less than 7 days old. The run aborts
 before deleting anything if a required app is missing, a revision cannot be
 read, an index child cannot be read, or
 the protected digest set changes during the pre-delete recheck. Images

@@ -13,7 +13,7 @@ export const CLEANUP_REPOSITORIES = [
   'ctrl-alt-elite-frontend',
   'ctrl-alt-elite-backend',
 ] as const;
-export const RETENTION_DAYS = 20;
+export const RETENTION_DAYS = 7;
 
 export interface ContainerApp {
   name: string;
@@ -480,7 +480,7 @@ export function buildCleanupDecisions(
         action: 'keep',
         manifest,
         ageDays,
-        reason: 'not older than 20 days',
+        reason: `not older than ${RETENTION_DAYS} days`,
       };
     }
 
@@ -488,7 +488,7 @@ export function buildCleanupDecisions(
       action: 'delete',
       manifest,
       ageDays,
-      reason: 'older than 20 days and unreferenced',
+      reason: `older than ${RETENTION_DAYS} days and unreferenced`,
     };
   });
 }

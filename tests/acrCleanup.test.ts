@@ -19,7 +19,7 @@ const DIGEST_C = `sha256:${'c'.repeat(64)}`;
 const INDEX_MEDIA_TYPE = 'application/vnd.oci.image.index.v1+json';
 const MANIFEST_MEDIA_TYPE = 'application/vnd.oci.image.manifest.v1+json';
 const NOW = new Date('2026-12-03T23:00:00Z');
-const CUTOFF = new Date(NOW.getTime() - 20 * DAY);
+const CUTOFF = new Date(NOW.getTime() - 7 * DAY);
 
 function manifest(
   digest: string,
@@ -54,7 +54,7 @@ function createClient(overrides: Partial<AzureClient> = {}): AzureClient {
   };
 }
 
-test('deletes only manifests older than 20 days that are unreferenced', () => {
+test('deletes only manifests older than 7 days that are unreferenced', () => {
   const decisions = buildCleanupDecisions(
     [
       manifest(DIGEST_A, new Date(CUTOFF.getTime() - DAY)),
