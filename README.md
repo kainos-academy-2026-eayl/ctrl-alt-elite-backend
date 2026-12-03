@@ -125,27 +125,27 @@ mutable tag in either variable is rejected on `main`.
 - The **Terraform dev** job uses its existing `AZURE_CLIENT_ID`. It needs read
   access to the dev Container App revisions and ACR image metadata in addition
   to its existing deployment permissions.
-- Set repository variables `AZURE_PROD_PLAN_CLIENT_ID` and
-  `AZURE_PROD_DEPLOY_CLIENT_ID` to separate Azure identities, each federated
-  to `repo:<owner>/<backend-repo>:ref:refs/heads/main`. Both need read access
-  to prod resources and the prod state blob, plus blob listing for
-  Terraform's `backend-prod.tfstateenv:` workspace prefix. AzureRM also needs
+- Set repository variable `AZURE_PROD_CLIENT_ID` to the Azure identity shared
+  by prod **plan** and **apply**. Keep it separate from the dev identity and
+  federate it to `repo:<owner>/<backend-repo>:ref:refs/heads/main`. It needs
+  read access to prod resources and the prod state blob, plus blob listing
+  for Terraform's `backend-prod.tfstateenv:` workspace prefix. AzureRM also needs
   `Microsoft.App/containerApps/listSecrets/action` to read both apps during
   refresh and update. Scope this sensitive permission to those two apps;
-  Azure Reader alone isn't enough. Only the deploy identity needs prod state
-  write/lease access and permission to update the two apps and read their
-  revisions. The workflow uses `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
-- **OIDC limitation:** Different client IDs do not isolate workflows that
-  share the default `main` subject. Any job on `main` with `id-token: write`
-  can request that subject, including dev CI. Workflow-level isolation
-  requires distinct federated subjects and is not configured here.
+  Azure Reader alone isn't enough. Apply needs prod state write/lease access
+  and permission to update the two apps and read their revisions. The workflow
+  uses `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
+- **OIDC limitation:** The shared prod identity can write to prod even
+  during **plan**, though that job only plans. Any job on `main` with
+  `id-token: write`, including dev CI, can request the same default subject.
+  Workflow-level isolation is not configured here.
 - Generate a certificate and private key for saved plans in a secure local
   directory: `openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj
   /CN=prod-plan -keyout plan-key.pem -out plan-cert.pem`. Put the **public**
   certificate in repository variable `PROD_PLAN_CERTIFICATE`. Store the private
   key as `prod-plan-private-key` in the `CtrlVaultElite-Prod` Azure Key Vault
-  and give only the deploy identity, not the planning identity, permission
-  to read that secret in Actions. Never commit the key or the raw plan. The
+  and grant the shared prod identity read access to that secret. Only the
+  **apply** job downloads it. Never commit the key or the raw plan. The
   artifact contains only the encrypted plan and its checksum.
 
 **Plan and apply:**

@@ -110,10 +110,10 @@ jobs:
             jq . "$manifest"
             printf '%s\n' '```'
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Sign in with the non-deploying prod planning identity
+      - name: Sign in with the prod Azure identity
         uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_PROD_PLAN_CLIENT_ID }}
+          client-id: ${{ vars.AZURE_PROD_CLIENT_ID }}
           tenant-id: ${{ env.ARM_TENANT_ID }}
           subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
       - uses: hashicorp/setup-terraform@v3
@@ -224,10 +224,10 @@ jobs:
         with:
           terraform_version: 1.17.1
           terraform_wrapper: false
-      - name: Sign in with the prod deploy identity
+      - name: Sign in with the prod Azure identity
         uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_PROD_DEPLOY_CLIENT_ID }}
+          client-id: ${{ vars.AZURE_PROD_CLIENT_ID }}
           tenant-id: ${{ env.ARM_TENANT_ID }}
           subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
       - name: Apply and verify the exact saved plan
