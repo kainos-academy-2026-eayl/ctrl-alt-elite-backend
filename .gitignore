@@ -4,3 +4,5 @@ dist/
 src/generated/
 code_reviews/
 .vscode/tasks.json
+plan-cert.pem
+plan-key.pem
