@@ -46,12 +46,13 @@ each replica has its own separate database. Do not use real or sensitive data.
 The seed includes a demo customer with a known password; use this only in an
 appropriately restricted test environment, as both dev app ingresses are public.
 
-Terraform and image publishing run independently in CI. After merging backend
-image changes, wait for the **Publish image to ACR** job. Then set the
-`BACKEND_IMAGE` (or `FRONTEND_IMAGE`) repository variable under **Settings →
-Secrets and variables → Actions → Variables** to the full image reference with
-the published commit-SHA tag, and run the **CI** workflow on `main` from the
-Actions tab (**Run workflow**). Do not set the images in
+The **Terraform dev** CI job deploys whatever the `latest` tag of
+`ctrl-alt-elite-backend` and `ctrl-alt-elite-frontend` points to in ACR,
+pinned by digest (the resolved references are shown in the job summary). On a
+push to `main` it waits for **Update latest image tag**, so a backend merge
+deploys its own new image automatically. After a frontend merge, wait for the
+frontend's **Update latest frontend image tag** job, then run the **CI**
+workflow on `main` here from the Actions tab (**Run workflow**). Do not set the images in
 [dev.tfvars](my-infrastructure/dev.tfvars): `-var-file` values override the
 `TF_VAR_*` variables. For local Terraform runs, export
 `TF_VAR_backend_image` and `TF_VAR_frontend_image` first. A successful Terraform apply alone does

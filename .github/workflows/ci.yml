@@ -5,7 +5,7 @@ on:
     branches: [main, master]
   pull_request:
     types: [opened, synchronize, reopened, labeled]
-  # Re-deploys with the current BACKEND_IMAGE/FRONTEND_IMAGE repository variables.
+  # Re-deploys dev with the current latest backend and frontend images in ACR.
   workflow_dispatch:
 
 permissions:
@@ -41,8 +41,13 @@ jobs:
 
   terraform:
     name: Terraform dev
-    needs: test
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # On main, waits for this commit's image to become latest so it gets deployed.
+    needs: [test, update_latest]
+    if: >-
+      !cancelled() &&
+      needs.test.result == 'success' &&
+      (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.update_latest.result == 'success') &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -64,14 +69,37 @@ jobs:
       
       TF_VAR_jwt_secret: ${{ secrets.JWT_SECRET }}
       TF_VAR_acr_login_server: ${{ vars.ACR_LOGIN_SERVER }}
-      TF_VAR_backend_image: ${{ vars.BACKEND_IMAGE }}
-      TF_VAR_frontend_image: ${{ vars.FRONTEND_IMAGE }}
       TF_VAR_frontend_origin: ${{ secrets.FRONTEND_ORIGIN }}
       TF_VAR_database_password: ${{ secrets.DATABASE_PASSWORD }}
       TF_VAR_alert_email_address: ${{ secrets.ALERT_EMAIL_ADDRESS }}
     steps:
       - name: Check out code
         uses: actions/checkout@v4
+      - name: Sign in to Azure
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      # Pins each app to the digest behind its latest tag, so every new image
+      # changes the Terraform input and rolls out a new revision.
+      - name: Resolve latest image digests
+        env:
+          ACR_NAME: ${{ vars.ACR_CTRL }}
+          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+        run: |
+          for app in backend frontend; do
+            repository="ctrl-alt-elite-$app"
+            digest=$(az acr repository show --name "$ACR_NAME" \
+              --image "$repository:latest" --query digest --output tsv)
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Could not resolve $repository:latest in $ACR_NAME."
+              exit 1
+            fi
+            image="$ACR_LOGIN_SERVER/$repository@$digest"
+            echo "TF_VAR_${app}_image=$image" >> "$GITHUB_ENV"
+            echo "- $app: \`$image\`" >> "$GITHUB_STEP_SUMMARY"
+          done
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
         with:
