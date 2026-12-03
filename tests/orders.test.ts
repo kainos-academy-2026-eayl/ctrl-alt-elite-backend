@@ -62,6 +62,7 @@ const order: Order = {
   postcode: 'BT1 1AA',
   delivery_option: 'express',
   delivery_price_pence: 499,
+  payment_method: 'CREDIT',
   products: [
     {
       product_id: mugId,
@@ -101,6 +102,7 @@ const orderJson = {
   itemsTotalPence: 5548,
   deliveryPricePence: 499,
   totalPence: 6047,
+  paymentMethod: 'credit',
   delivery: {
     id: 'express',
     name: 'Express delivery',
@@ -327,7 +329,10 @@ function fakeDatabase({
             },
       ),
     },
-    order: { findFirst: mock.fn(async (_args: unknown) => ownOrder) },
+    order: {
+      findFirst: mock.fn(async (_args: unknown) => ownOrder),
+      findMany: mock.fn(async (_args: unknown) => []),
+    },
     $transaction: mock.fn(async (fn: (client: unknown) => unknown) => {
       if (transactionError) throw transactionError;
       return fn(tx);

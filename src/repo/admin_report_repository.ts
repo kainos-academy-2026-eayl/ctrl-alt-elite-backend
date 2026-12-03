@@ -43,7 +43,10 @@ export function createAdminReportRepository(database: AdminReportDatabase) {
             transaction.order_products.aggregate({
               _sum: { amount: true },
               where: {
-                order: { ...inRange, order_status: { not: 'CANCELLED' } },
+                order: {
+                  ...inRange,
+                  order_status: { notIn: ['CANCELLED', 'AWAITING_PAYMENT'] },
+                },
               },
             }),
             // order_total is a Float in pounds; casting to numeric before
@@ -55,7 +58,7 @@ export function createAdminReportRepository(database: AdminReportDatabase) {
               FROM "order"
               WHERE "createdAt" >= ${from}::timestamp
                 AND "createdAt" < ${to}::timestamp
-                AND "order_status" <> 'CANCELLED'
+                AND "order_status" NOT IN ('CANCELLED', 'AWAITING_PAYMENT')
               GROUP BY 1
               ORDER BY 1 ASC`,
             transaction.$queryRaw<TopProductRow[]>`
@@ -70,7 +73,7 @@ export function createAdminReportRepository(database: AdminReportDatabase) {
               JOIN "Product" p ON p."id" = op."product_id"
               WHERE o."createdAt" >= ${from}::timestamp
                 AND o."createdAt" < ${to}::timestamp
-                AND o."order_status" <> 'CANCELLED'
+                AND o."order_status" NOT IN ('CANCELLED', 'AWAITING_PAYMENT')
               GROUP BY op."product_id", p."name"
               ORDER BY "revenuePence" DESC NULLS LAST, p."name" ASC, op."product_id" ASC
               LIMIT 10`,

@@ -49,3 +49,26 @@ export class AccountNotFoundError extends NotFoundError {
     super('Account not found.');
   }
 }
+
+/**
+ * Card payment could not start, so nothing was ordered. A conflict (409)
+ * lets the customer try again or choose their credit balance instead.
+ */
+export class CardPaymentUnavailableError extends ConflictError {
+  constructor() {
+    super(
+      'Card payments are not available right now. Please try again later or pay from your credit balance.',
+    );
+  }
+}
+
+export class InvalidWebhookSignatureError extends ValidationError {
+  constructor() {
+    super([
+      {
+        field: 'stripe-signature',
+        message: 'The webhook signature could not be verified.',
+      },
+    ]);
+  }
+}
