@@ -11,6 +11,10 @@ resource "azurerm_container_app" "frontend" {
   revision_mode                = "Single"
   workload_profile_name        = "Consumption"
 
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
+  }
+
   identity {
     type         = "UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.app.id]
@@ -79,6 +83,11 @@ resource "azurerm_container_app" "backend" {
   container_app_environment_id = azurerm_container_app_environment.prod.id
   revision_mode                = "Single"
   workload_profile_name        = "Consumption"
+
+  lifecycle {
+    # Keep the application container first; Terraform still owns the database image.
+    ignore_changes = [template[0].container[0].image]
+  }
 
   identity {
     type         = "UserAssigned"

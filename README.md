@@ -85,9 +85,12 @@ Before deploying the apps:
 From the backend repository root, with `TF_DATA_DIR` unset, set
 `TF_VAR_frontend_image` and `TF_VAR_backend_image` to the full ACR references
 for the versions tested in dev (use digests or commit-SHA tags, not `latest`).
+These two variables are used when Terraform creates the apps. For existing
+apps, Terraform leaves those application images to the promotion workflow
+and still manages all other settings, including the PostgreSQL sidecar image.
 Use a backend image built with `INITIALIZE_CATALOGUE_ONLY` support. Set
 `TF_VAR_database_image` to the dev PostgreSQL image (`postgres:17-alpine`).
-To preview the configuration locally, run:
+To preview the infrastructure configuration locally, run:
 
 ```bash
 terraform -chdir=my-infrastructure/prod init -reconfigure &&
@@ -118,51 +121,56 @@ mutable tag in either variable is rejected on `main`.
 
 **One-time setup:**
 
-- No GitHub environments are needed. Anyone who can dispatch the workflow
-  on `main` can select **apply** once the deploy identity is configured.
-  This is a manual deployment, not an independent approval gate. Protect
-  `main` with reviewed merges and restrict repository write access.
+- No GitHub environments are needed. Dispatching the workflow on `main`
+  with `action=apply` deploys to prod. Reviewing an image plan is a manual
+  step, not an independent approval gate. Protect `main` with reviewed merges
+  and restrict repository write access.
 - The **Terraform dev** job uses its existing `AZURE_CLIENT_ID`. It needs read
   access to the dev Container App revisions and ACR image metadata in addition
   to its existing deployment permissions.
-- Set repository variable `AZURE_PROD_CLIENT_ID` to the Azure identity shared
-  by prod **plan** and **apply**. Keep it separate from the dev identity and
-  federate it to `repo:<owner>/<backend-repo>:ref:refs/heads/main`. It needs
-  read access to prod resources and the prod state blob, plus blob listing
-  for Terraform's `backend-prod.tfstateenv:` workspace prefix. AzureRM also needs
-  `Microsoft.App/containerApps/listSecrets/action` to read both apps during
-  refresh and update. Scope this sensitive permission to those two apps;
-  Azure Reader alone isn't enough. Apply needs prod state write/lease access
-  and permission to update the two apps and read their revisions. The workflow
-  uses `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
-- **OIDC limitation:** The shared prod identity can write to prod even
-  during **plan**, though that job only plans. Any job on `main` with
-  `id-token: write`, including dev CI, can request the same default subject.
-  Workflow-level isolation is not configured here.
-- Generate a certificate and private key for saved plans in a secure local
-  directory: `openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj
-  /CN=prod-plan -keyout plan-key.pem -out plan-cert.pem`. Put the **public**
-  certificate in repository variable `PROD_PLAN_CERTIFICATE`. Store the private
-  key as `prod-plan-private-key` in the `CtrlVaultElite-Prod` Azure Key Vault
-  and grant the shared prod identity read access to that secret. Only the
-  **apply** job downloads it. Never commit the key or the raw plan. The
-  artifact contains only the encrypted plan and its checksum.
+- Set `AZURE_PROD_CLIENT_ID` to the dedicated prod deployment identity,
+  federated to the backend repository's `main` branch. The workflow also
+  uses `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. An Azure admin should
+  create a custom role with these actions and no data actions, then assign it
+  to the deployment identity separately on `ctrl-alt-elite-frontend-prod`
+  and `ctrl-alt-elite-backend-prod` in `rg-ctrl-alt-elite-tf-prod`:
 
-**Plan and apply:**
+  | Azure action | Purpose |
+  | --- | --- |
+  | `Microsoft.App/containerApps/read` | Read the configured image and rollout status |
+  | `Microsoft.App/containerApps/write` | Update the existing app |
+  | `Microsoft.App/containerApps/revisions/read` | Verify which revision is serving traffic |
 
-1. Run **Promote release to prod** on `main`, choose **plan**, and enter the
-   successful **CI** run ID that uploaded the manifest. This shows the
-   digest pair and Terraform diff without deploying.
-2. Check the digest pair and the full diff in **Create and encrypt the prod
-   plan**. To deploy, start a new run on `main`, choose **apply**, and enter
-   only the **prod plan run ID** from its summary.
-3. Actions verifies the stored checksum and applies the saved plan to prod, without
-   rebuilding either image or resolving `latest`. After the smoke tests
-   pass, the run summary reports both live digests. If `main` has changed,
-   Terraform says the plan is stale, or the one-day artifact has expired,
-   dispatch a new plan and apply that run instead. Plan reruns cannot
-   replace the original artifact: Apply always uses attempt 1 of the
-   supplied run ID.
+  Make the role assignable in the prod resource group, but **do not assign
+  it at resource-group or subscription scope**. Remove any broader grants
+  from the prod deployment identity once the scoped grants are in place.
+  If Azure reports a linked-resource authorization error, grant only the
+  action it names at the linked resource's scope (for example,
+  `Microsoft.App/managedEnvironments/join/action` on `cae-ctrl-alt-elite-prod`).
+  Promotion does not need Terraform state, ACR, Key Vault, or role management
+  access. The apps' runtime identity still needs its existing ACR and
+  Key Vault grants. Azure RBAC cannot limit `containerApps/write` to image
+  fields; the workflow limits what it changes.
+- **OIDC limitation:** Any job on `main` with `id-token: write`, including
+  dev CI, can request the same branch subject. Workflow-level isolation is
+  not configured here.
+
+**Deploy:**
+
+1. Review the digest pair in the successful **CI** run that uploaded the
+   dev manifest. Run **Promote release to prod** on `main` with `action=plan`
+   and that CI run ID as `release_run_id`. The plan shows the exact two
+   digests and does not sign in to Azure.
+2. Review the plan summary. Run the workflow again with `action=apply` and the
+   **promotion plan's run ID** as `plan_run_id`. Plans expire after one day;
+   create a fresh plan if `main` moves. Apply updates only the named `backend`
+   and `frontend` containers whose images differ. It does not rebuild, resolve
+   `latest`, or change the PostgreSQL sidecar image.
+3. Check the run summary for the prod URL, both live digests and the smoke
+   test results. The updates are sequential, not atomic. If the run fails,
+   check the live revisions before retrying in a new run. To roll back, plan
+   and apply an earlier known-good CI run. Dev manifest artifacts are retained
+   for up to 90 days; the referenced digests must still exist in ACR.
 
 An update that creates a new backend revision resets the disposable prod
 database, even when the PostgreSQL image stays the same.
