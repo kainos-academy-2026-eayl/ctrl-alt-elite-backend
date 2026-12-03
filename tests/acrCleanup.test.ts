@@ -8,7 +8,7 @@ import {
   collectProtectedDigests,
   executeCleanup,
   type ManifestMetadata,
-} from '../.github/scripts/acr-cleanup';
+} from '../scripts/acr-cleanup';
 
 const LOGIN_SERVER = 'example.azurecr.io';
 const REPOSITORY = 'ctrl-alt-elite-frontend';
