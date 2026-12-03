@@ -58,4 +58,4 @@ jobs:
             ctrl-alt-elite-frontend-prod,
             ctrl-alt-elite-backend-prod
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run || false }}
-        run: node --import tsx ../scripts/acr-cleanup.ts
+        run: node --import tsx scripts/acr-cleanup.ts

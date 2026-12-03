@@ -43,13 +43,18 @@ deployment.
 
 The workflow lists every Container App visible to the Azure identity, checks
 all active and inactive revisions, and combines the image references from both
-the current app templates and revision templates. It then resolves each tag in
-the configured ACR to its immutable digest. This protects dev and prod images
-even when a retained revision or deployment uses an old tag. The run aborts
+the current app templates and revision templates, including init containers.
+The workflow requires every reference to the configured ACR to use an
+immutable digest (`repository@sha256:...`). Container Apps do not record which
+digest a mutable tag resolved to when a revision was created, so resolving a
+tag at cleanup time cannot protect the original image if that tag moved. The
+workflow also reads every retained OCI image index or Docker manifest list and
+recursively protects its child platform manifests, including children of
+indexes retained only because they are less than 20 days old. The run aborts
 before deleting anything if a required app is missing, a revision cannot be
-read, a tag cannot be resolved, or the protected digest set changes during the
-pre-delete recheck. Images belonging to other repositories in the same ACR are
-ignored by this cleanup.
+read, an ACR reference is not digest-pinned, an index child cannot be read, or
+the protected digest set changes during the pre-delete recheck. Images
+belonging to other repositories in the same ACR are ignored by this cleanup.
 
 Manual runs default to dry-run mode and report each manifest's repository,
 digest, age, and keep/delete reason without changing ACR. Scheduled runs

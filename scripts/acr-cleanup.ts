@@ -28,6 +28,7 @@ export interface ManifestMetadata {
   digest: string;
   createdTime: string;
   tags: string[];
+  mediaType: string;
 }
 
 export type CleanupDecision = {
@@ -45,8 +46,11 @@ export interface CleanupState {
 export interface AzureClient {
   listContainerApps(): Promise<ContainerApp[]>;
   listRevisions(app: ContainerApp): Promise<ContainerAppRevision[]>;
-  resolveTagDigest(repository: string, tag: string): Promise<string>;
   listManifests(repository: string): Promise<ManifestMetadata[]>;
+  listManifestDependencies(
+    repository: string,
+    digest: string,
+  ): Promise<string[]>;
   deleteManifest(repository: string, digest: string): Promise<void>;
 }
 
@@ -136,8 +140,12 @@ function parseManifest(value: unknown, repository: string): ManifestMetadata {
     value.tags === null || value.tags === undefined
       ? []
       : parseStringArray(value.tags, `Manifest ${digest} tags`);
+  const mediaType = parseRequiredString(
+    value.mediaType,
+    `Manifest ${digest} media type`,
+  );
 
-  return { repository, digest, createdTime, tags };
+  return { repository, digest, createdTime, tags, mediaType };
 }
 
 function parseRequiredString(value: unknown, context: string): string {
@@ -193,7 +201,7 @@ export function createAzureClient(registry: string): AzureClient {
         'containerapp',
         'list',
         '--query',
-        '[].{name:name,resourceGroup:resourceGroup,images:properties.template.containers[].image}',
+        '[].{name:name,resourceGroup:resourceGroup,images:[properties.template.containers[].image,properties.template.initContainers[].image][]}',
         '--output',
         'json',
       ]);
@@ -214,7 +222,7 @@ export function createAzureClient(registry: string): AzureClient {
         app.resourceGroup,
         '--all',
         '--query',
-        '[].{name:name,images:properties.template.containers[].image}',
+        '[].{name:name,images:[properties.template.containers[].image,properties.template.initContainers[].image][]}',
         '--output',
         'json',
       ]);
@@ -224,29 +232,6 @@ export function createAzureClient(registry: string): AzureClient {
         );
       }
       return output.map(parseRevision);
-    },
-
-    async resolveTagDigest(repository, tag) {
-      const output = await runAzJson([
-        'acr',
-        'manifest',
-        'show-metadata',
-        '--registry',
-        registry,
-        '--name',
-        `${repository}:${tag}`,
-        '--output',
-        'json',
-      ]);
-      if (!isRecord(output)) {
-        throw new Error(
-          `ACR returned invalid metadata for ${repository}:${tag}.`,
-        );
-      }
-      return parseRequiredString(
-        output.digest,
-        `Resolved digest for ${repository}:${tag}`,
-      );
     },
 
     async listManifests(repository) {
@@ -269,6 +254,39 @@ export function createAzureClient(registry: string): AzureClient {
         );
       }
       return output.map((manifest) => parseManifest(manifest, repository));
+    },
+
+    async listManifestDependencies(repository, digest) {
+      const output = await runAzJson([
+        'acr',
+        'manifest',
+        'show',
+        '--registry',
+        registry,
+        '--name',
+        `${repository}@${digest}`,
+        '--output',
+        'json',
+      ]);
+      if (!isRecord(output) || !Array.isArray(output.manifests)) {
+        throw new Error(
+          `ACR index ${repository}@${digest} returned invalid child manifests.`,
+        );
+      }
+
+      return output.manifests.map((descriptor) => {
+        if (!isRecord(descriptor)) {
+          throw new Error(
+            `ACR index ${repository}@${digest} contains an invalid child descriptor.`,
+          );
+        }
+        const childDigest = parseRequiredString(
+          descriptor.digest,
+          `Child digest of ${repository}@${digest}`,
+        );
+        assertDigest(childDigest, `${repository}@${childDigest}`);
+        return childDigest;
+      });
     },
 
     async deleteManifest(repository, digest) {
@@ -299,7 +317,12 @@ export function parseAcrImageReference(
   const reference = image.slice(prefix.length);
   const digestSeparator = reference.indexOf('@');
   if (digestSeparator >= 0) {
-    const repository = reference.slice(0, digestSeparator);
+    const repositoryAndTag = reference.slice(0, digestSeparator);
+    const tagSeparator = repositoryAndTag.lastIndexOf(':');
+    const repository =
+      tagSeparator >= 0
+        ? repositoryAndTag.slice(0, tagSeparator)
+        : repositoryAndTag;
     if (!repositories.includes(repository)) {
       return undefined;
     }
@@ -309,14 +332,16 @@ export function parseAcrImageReference(
   }
 
   const tagSeparator = reference.lastIndexOf(':');
-  if (tagSeparator < 0) {
-    throw new Error(`ACR image reference ${image} has no tag or digest.`);
-  }
-
-  const repository = reference.slice(0, tagSeparator);
+  const repository =
+    tagSeparator >= 0 ? reference.slice(0, tagSeparator) : reference;
   if (!repositories.includes(repository)) {
     return undefined;
   }
+
+  if (tagSeparator < 0) {
+    return { kind: 'tag', repository, tag: 'latest' };
+  }
+
   const tag = reference.slice(tagSeparator + 1);
   if (tag.length === 0) {
     throw new Error(`ACR image reference ${image} has an empty tag.`);
@@ -388,11 +413,11 @@ export async function collectProtectedDigests(
       continue;
     }
 
-    const digest = await client.resolveTagDigest(
-      reference.repository,
-      reference.tag,
+    throw new Error(
+      `Container App image ${image} uses the mutable tag ` +
+        `${reference.repository}:${reference.tag}; deployment image references ` +
+        'must be pinned by digest before ACR cleanup can run.',
     );
-    protectedDigests.add(manifestKey(reference.repository, digest));
   }
 
   return protectedDigests;
@@ -422,7 +447,8 @@ export function buildCleanupDecisions(
         action: 'keep',
         manifest,
         ageDays,
-        reason: 'referenced by a Container App or retained revision',
+        reason:
+          'referenced by a deployment or required by a retained image index',
       };
     }
 
@@ -444,6 +470,72 @@ export function buildCleanupDecisions(
   });
 }
 
+function isManifestIndex(manifest: ManifestMetadata): boolean {
+  return (
+    manifest.mediaType === 'application/vnd.oci.image.index.v1+json' ||
+    manifest.mediaType ===
+      'application/vnd.docker.distribution.manifest.list.v2+json'
+  );
+}
+
+export async function expandProtectedDependencies(
+  client: AzureClient,
+  manifests: readonly ManifestMetadata[],
+  protectedDigests: ReadonlySet<string>,
+  cutoff: Date,
+): Promise<Set<string>> {
+  const expanded = new Set(protectedDigests);
+  const manifestsByKey = new Map(
+    manifests.map((manifest) => [
+      manifestKey(manifest.repository, manifest.digest),
+      manifest,
+    ]),
+  );
+  const pendingIndexes = manifests.filter((manifest) => {
+    const createdAt = Date.parse(manifest.createdTime);
+    if (!Number.isFinite(createdAt)) {
+      throw new Error(
+        `Manifest ${manifest.repository}@${manifest.digest} has an invalid creation time.`,
+      );
+    }
+    return (
+      isManifestIndex(manifest) &&
+      (createdAt >= cutoff.getTime() ||
+        protectedDigests.has(manifestKey(manifest.repository, manifest.digest)))
+    );
+  });
+  const visitedIndexes = new Set<string>();
+
+  for (const index of pendingIndexes) {
+    const indexKey = manifestKey(index.repository, index.digest);
+    if (visitedIndexes.has(indexKey)) {
+      continue;
+    }
+    visitedIndexes.add(indexKey);
+
+    const childDigests = await client.listManifestDependencies(
+      index.repository,
+      index.digest,
+    );
+    for (const childDigest of childDigests) {
+      const childKey = manifestKey(index.repository, childDigest);
+      const child = manifestsByKey.get(childKey);
+      if (!child) {
+        throw new Error(
+          `ACR index ${indexKey} references missing child ${childKey}; refusing cleanup.`,
+        );
+      }
+
+      expanded.add(childKey);
+      if (isManifestIndex(child) && !visitedIndexes.has(childKey)) {
+        pendingIndexes.push(child);
+      }
+    }
+  }
+
+  return expanded;
+}
+
 export async function inspectCleanupState(
   client: AzureClient,
   options: CleanupOptions,
@@ -460,10 +552,20 @@ export async function inspectCleanupState(
       ),
     )
   ).flat();
+  const protectedWithDependencies = await expandProtectedDependencies(
+    client,
+    manifests,
+    protectedDigests,
+    cutoff,
+  );
 
   return {
-    protectedDigests,
-    decisions: buildCleanupDecisions(manifests, protectedDigests, cutoff),
+    protectedDigests: protectedWithDependencies,
+    decisions: buildCleanupDecisions(
+      manifests,
+      protectedWithDependencies,
+      cutoff,
+    ),
   };
 }
 
