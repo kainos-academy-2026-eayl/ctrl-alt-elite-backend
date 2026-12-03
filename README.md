@@ -87,7 +87,7 @@ From the backend repository root, with `TF_DATA_DIR` unset, set
 for the versions tested in dev (use digests or commit-SHA tags, not `latest`).
 Use a backend image built with `INITIALIZE_CATALOGUE_ONLY` support. Set
 `TF_VAR_database_image` to the dev PostgreSQL image (`postgres:17-alpine`).
-Then run:
+To preview the configuration locally, run:
 
 ```bash
 terraform -chdir=my-infrastructure/prod init -reconfigure &&
@@ -101,6 +101,64 @@ sample catalogue, not a copy of the previous database. Older backend images
 ignore `INITIALIZE_CATALOGUE_ONLY` and still need manual initialization.
 After deployment, check `/health` and `/api/products` via the `frontend_url`
 output and confirm the backend's ingress is internal.
+
+### Promote a tested release
+
+Set the `FRONTEND_IMAGE` and `BACKEND_IMAGE` repository variables to the full
+ACR references for the two published images, including the unchanged image if
+only one changed. Use full commit-SHA tags or digest references. On a push to
+`main` or a manual **CI** run on `main`, the **Terraform dev** job resolves
+commit-SHA tags to digests before deploying. It then verifies that those exact
+digests are serving dev and tests `/health` and `/api/products`. After the
+checks pass, the same run uploads `release-manifest.json` with the CI commit
+and run, both image digests, any supplied image commit SHAs, and the dev test
+results. A mutable tag such as `latest` still works for dev, but CI will not
+produce a promotable manifest for it.
+
+**One-time setup:**
+
+- No GitHub environments are needed. Anyone who can dispatch the workflow
+  on `main` can select **apply** once the deploy identity is configured.
+  This is a manual deployment, not an independent approval gate. Protect
+  `main` with reviewed merges and restrict repository write access.
+- The **Terraform dev** job uses its existing `AZURE_CLIENT_ID`. It needs read
+  access to the dev Container App revisions and ACR image metadata in addition
+  to its existing deployment permissions.
+- Set repository variables `AZURE_PROD_PLAN_CLIENT_ID` and
+  `AZURE_PROD_DEPLOY_CLIENT_ID` to separate Azure identities, each federated
+  to `repo:<owner>/<backend-repo>:ref:refs/heads/main`. Both need read access
+  to prod resources and the prod state blob, plus blob listing for
+  Terraform's `backend-prod.tfstateenv:` workspace prefix. AzureRM also needs
+  `Microsoft.App/containerApps/listSecrets/action` to read both apps during
+  refresh and update. Scope this sensitive permission to those two apps;
+  Azure Reader alone isn't enough. Only the deploy identity needs prod state
+  write/lease access and permission to update the two apps and read their
+  revisions. The workflow uses `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
+- Generate a certificate and private key for saved plans in a secure local
+  directory: `openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj
+  /CN=prod-plan -keyout plan-key.pem -out plan-cert.pem`. Put the **public**
+  certificate in repository variable `PROD_PLAN_CERTIFICATE`. Store the private
+  key as `prod-plan-private-key` in the `CtrlVaultElite-Prod` Azure Key Vault
+  and give only the deploy identity, not the planning identity, permission
+  to read that secret in Actions. Never commit the key or the raw plan. The
+  artifact contains only the encrypted plan and its checksum.
+
+**Plan and apply:**
+
+1. Run **Promote release to prod** on `main`, choose **plan**, and enter the
+   successful **CI** run ID that uploaded the manifest. This shows the
+   digest pair and Terraform diff without deploying.
+2. Check the digest pair and the full diff in **Create and encrypt the prod
+   plan**. To deploy, start a new run on `main`, choose **apply**, and enter
+   only the **prod plan run ID** from its summary.
+3. Actions verifies the stored checksum and applies the saved plan to prod, without
+   rebuilding either image or resolving `latest`. After the smoke tests
+   pass, the run summary reports both live digests. If `main` has changed,
+   Terraform says the plan is stale, or the one-day artifact has expired,
+   generate a new plan and apply that run instead.
+
+An update that creates a new backend revision resets the disposable prod
+database, even when the PostgreSQL image stays the same.
 
 ## Connecting the product frontend
 

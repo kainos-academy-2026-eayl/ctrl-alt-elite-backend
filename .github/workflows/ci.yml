@@ -106,6 +106,60 @@ jobs:
           terraform_version: 1.17.1
       - name: Initialise Terraform
         run: terraform init -input=false -lockfile=readonly -backend-config="use_cli=false" -backend-config="use_oidc=true"
+      - name: Check whether both dev images can be promoted
+        id: release_images
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          is_release_ref() {
+            local image=$1 repository="${TF_VAR_acr_login_server:?}/ctrl-alt-elite-$2"
+            [[ "$image" == "$repository"* && "${image#"$repository"}" =~ ^(:[0-9a-f]{40}|@sha256:[0-9a-f]{64})$ ]]
+          }
+          if ! is_release_ref "$TF_VAR_frontend_image" frontend ||
+             ! is_release_ref "$TF_VAR_backend_image" backend; then
+            echo '::notice::Dev will deploy as configured. To record a release, set both image variables to ACR commit-SHA tags or digest references.'
+            exit 0
+          fi
+          printf 'eligible=true\n' >> "$GITHUB_OUTPUT"
+      - name: Sign in to Azure for release checks
+        if: steps.release_images.outputs.eligible == 'true'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.ARM_CLIENT_ID }}
+          tenant-id: ${{ env.ARM_TENANT_ID }}
+          subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
+      - name: Pin the dev release images
+        id: pin_images
+        if: steps.release_images.outputs.eligible == 'true'
+        shell: bash
+        env:
+          ACR_NAME: ${{ vars.ACR_CTRL }}
+        run: |
+          pin_image() {
+            local image=$1 digest
+            if [[ "$image" == *@sha256:* ]]; then
+              printf '%s\n' "$image"
+              return
+            fi
+            digest=$(az acr repository show --name "${ACR_NAME:?}" --image "${image#*/}" \
+              --query digest --output tsv --only-show-errors) || return
+            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              printf 'ACR did not return a digest for %s.\n' "$image" >&2
+              return 1
+            fi
+            printf '%s@%s\n' "${image%:*}" "$digest"
+          }
+          frontend=$(pin_image "$TF_VAR_frontend_image")
+          backend=$(pin_image "$TF_VAR_backend_image")
+          {
+            if [[ "$TF_VAR_frontend_image" != *@* ]]; then
+              printf 'frontend_commit=%s\n' "${TF_VAR_frontend_image##*:}"
+            fi
+            if [[ "$TF_VAR_backend_image" != *@* ]]; then
+              printf 'backend_commit=%s\n' "${TF_VAR_backend_image##*:}"
+            fi
+          } >> "$GITHUB_OUTPUT"
+          printf 'TF_VAR_frontend_image=%s\nTF_VAR_backend_image=%s\n' "$frontend" "$backend" >> "$GITHUB_ENV"
       - name: Terraform plan dev
         run: terraform plan -input=false -lock-timeout=5m -var-file=dev.tfvars -out="$RUNNER_TEMP/dev.tfplan"
       - name: Verify commit is still main
@@ -124,6 +178,37 @@ jobs:
       - name: Terraform apply dev
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: terraform apply -input=false -lock-timeout=5m "$RUNNER_TEMP/dev.tfplan"
+      - name: Test dev and record the release manifest
+        if: steps.release_images.outputs.eligible == 'true'
+        shell: bash
+        env:
+          FRONTEND_COMMIT: ${{ steps.pin_images.outputs.frontend_commit }}
+          BACKEND_COMMIT: ${{ steps.pin_images.outputs.backend_commit }}
+        run: |
+          smoke=$(FRONTEND_IMAGE="$TF_VAR_frontend_image" BACKEND_IMAGE="$TF_VAR_backend_image" \
+            bash ../scripts/check-release.sh rg-ctrl-alt-elite-tf-dev \
+              ctrl-alt-elite-frontend-cae ctrl-alt-elite-backend-cae)
+          jq -n --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg source "$GITHUB_SHA" \
+            --arg frontend_commit "$FRONTEND_COMMIT" --arg backend_commit "$BACKEND_COMMIT" \
+            --arg frontend "$TF_VAR_frontend_image" --arg backend "$TF_VAR_backend_image" --argjson dev "$smoke" '{
+              workflow: {run_id: $run, attempt: $attempt, commit: $source},
+              frontend: {commit: ($frontend_commit | select(length > 0) // null), image: $frontend},
+              backend: {commit: ($backend_commit | select(length > 0) // null), image: $backend},
+              dev: $dev
+            }' > "$RUNNER_TEMP/release-manifest.json"
+          {
+            printf '### Tested dev release: run `%s`\n\n' "$GITHUB_RUN_ID"
+            printf '%s\n' '```json'
+            cat "$RUNNER_TEMP/release-manifest.json"
+            printf '%s\n' '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the tested release manifest
+        if: steps.release_images.outputs.eligible == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-manifest-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-manifest.json
+          if-no-files-found: error
 
   build:
     name: Build container image
