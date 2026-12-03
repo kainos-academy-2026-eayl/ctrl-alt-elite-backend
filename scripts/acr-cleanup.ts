@@ -3,6 +3,9 @@ import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
+// Promisified version of execFile for running Azure CLI commands asynchronously.
+// Converts days to milliseconds for retention calculations.
+
 const execFileAsync = promisify(execFile);
 const DAYS_TO_MILLISECONDS = 24 * 60 * 60 * 1000;
 
