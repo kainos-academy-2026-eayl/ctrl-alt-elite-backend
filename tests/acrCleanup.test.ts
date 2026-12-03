@@ -68,7 +68,7 @@ test('deletes only manifests older than 20 days that are unreferenced', () => {
   assert.equal(decisions[1]?.action, 'keep');
 });
 
-test('refuses mutable deployment tags that cannot prove the original digest', async () => {
+test('blocks deletion for the repository of a mutable deployment tag', async () => {
   const client = createClient({
     listContainerApps: async () => [
       {
@@ -77,19 +77,27 @@ test('refuses mutable deployment tags that cannot prove the original digest', as
         images: [`${LOGIN_SERVER}/${REPOSITORY}:release-1`],
       },
     ],
+    listManifests: async () => [
+      manifest(DIGEST_A, new Date(NOW.getTime() - 21 * DAY)),
+    ],
   });
 
-  await assert.rejects(
-    collectProtectedDigests(client, {
+  const state = await executeCleanup(
+    client,
+    {
       loginServer: LOGIN_SERVER,
       requiredApps: ['frontend'],
       repositories: [REPOSITORY],
-    }),
-    /mutable tag.*pinned by digest/,
+      now: NOW,
+    },
+    true,
   );
+
+  assert.equal(state.blockedRepositories.has(REPOSITORY), true);
+  assert.equal(state.decisions[0]?.action, 'keep');
 });
 
-test('treats an in-scope tagless image as the mutable latest tag', async () => {
+test('blocks an in-scope tagless image as the implicit latest tag', async () => {
   const client = createClient({
     listContainerApps: async () => [
       {
@@ -98,16 +106,24 @@ test('treats an in-scope tagless image as the mutable latest tag', async () => {
         images: [`${LOGIN_SERVER}/${REPOSITORY}`],
       },
     ],
+    listManifests: async () => [
+      manifest(DIGEST_A, new Date(NOW.getTime() - 21 * DAY)),
+    ],
   });
 
-  await assert.rejects(
-    collectProtectedDigests(client, {
+  const state = await executeCleanup(
+    client,
+    {
       loginServer: LOGIN_SERVER,
       requiredApps: ['frontend'],
       repositories: [REPOSITORY],
-    }),
-    /mutable tag.*latest.*pinned by digest/,
+      now: NOW,
+    },
+    true,
   );
+
+  assert.equal(state.blockedRepositories.has(REPOSITORY), true);
+  assert.equal(state.decisions[0]?.action, 'keep');
 });
 
 test('protects direct digest references from Container Apps', async () => {
@@ -430,7 +446,7 @@ test('fails closed when required deployment discovery is incomplete', async () =
   );
 });
 
-test('fails closed when a deployed image uses a mutable tag', async () => {
+test('never deletes from a repository with a deployed mutable tag', async () => {
   const client = createClient({
     listContainerApps: async () => [
       {
@@ -439,16 +455,26 @@ test('fails closed when a deployed image uses a mutable tag', async () => {
         images: [`${LOGIN_SERVER}/${REPOSITORY}:missing`],
       },
     ],
+    listManifests: async () => [
+      manifest(DIGEST_A, new Date(NOW.getTime() - 21 * DAY)),
+    ],
+    deleteManifest: async () => {
+      assert.fail('A blocked repository must not be deleted from.');
+    },
   });
 
-  await assert.rejects(
-    collectProtectedDigests(client, {
+  const state = await executeCleanup(
+    client,
+    {
       loginServer: LOGIN_SERVER,
       requiredApps: ['frontend'],
       repositories: [REPOSITORY],
-    }),
-    /mutable tag.*pinned by digest/,
+      now: NOW,
+    },
+    false,
   );
+
+  assert.equal(state.decisions[0]?.action, 'keep');
 });
 
 test('deletes an eligible manifest after a stable safety recheck', async () => {

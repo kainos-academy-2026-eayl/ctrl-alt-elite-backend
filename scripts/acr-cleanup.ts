@@ -43,7 +43,13 @@ export type CleanupDecision = {
 
 export interface CleanupState {
   protectedDigests: Set<string>;
+  blockedRepositories: Set<string>;
   decisions: CleanupDecision[];
+}
+
+export interface DeploymentProtection {
+  protectedDigests: Set<string>;
+  blockedRepositories: Set<string>;
 }
 
 export interface AzureClient {
@@ -363,13 +369,13 @@ function manifestKey(repository: string, digest: string): string {
   return `${repository}@${digest}`;
 }
 
-export async function collectProtectedDigests(
+export async function collectDeploymentProtection(
   client: AzureClient,
   options: Pick<
     CleanupOptions,
     'loginServer' | 'requiredApps' | 'repositories'
   >,
-): Promise<Set<string>> {
+): Promise<DeploymentProtection> {
   const apps = await client.listContainerApps();
   if (apps.length === 0) {
     throw new Error(
@@ -401,6 +407,7 @@ export async function collectProtectedDigests(
   }
 
   const protectedDigests = new Set<string>();
+  const blockedRepositories = new Set<string>();
   for (const image of imageReferences) {
     const reference = parseAcrImageReference(
       image,
@@ -416,20 +423,32 @@ export async function collectProtectedDigests(
       continue;
     }
 
-    throw new Error(
-      `Container App image ${image} uses the mutable tag ` +
-        `${reference.repository}:${reference.tag}; deployment image references ` +
-        'must be pinned by digest before ACR cleanup can run.',
+    blockedRepositories.add(reference.repository);
+    console.warn(
+      `Container App or retained revision ${image} uses a mutable tag. ` +
+        `All manifests in ${reference.repository} will be protected until ` +
+        'the mutable revision is removed.',
     );
   }
 
-  return protectedDigests;
+  return { protectedDigests, blockedRepositories };
+}
+
+export async function collectProtectedDigests(
+  client: AzureClient,
+  options: Pick<
+    CleanupOptions,
+    'loginServer' | 'requiredApps' | 'repositories'
+  >,
+): Promise<Set<string>> {
+  return (await collectDeploymentProtection(client, options)).protectedDigests;
 }
 
 export function buildCleanupDecisions(
   manifests: readonly ManifestMetadata[],
   protectedDigests: ReadonlySet<string>,
   cutoff: Date,
+  blockedRepositories: ReadonlySet<string> = new Set(),
 ): CleanupDecision[] {
   return manifests.map((manifest) => {
     const createdAt = Date.parse(manifest.createdTime);
@@ -450,8 +469,9 @@ export function buildCleanupDecisions(
         action: 'keep',
         manifest,
         ageDays,
-        reason:
-          'referenced by a deployment or required by a retained image index',
+        reason: blockedRepositories.has(manifest.repository)
+          ? 'repository blocked by a mutable Container App or revision reference'
+          : 'referenced by a deployment or required by a retained image index',
       };
     }
 
@@ -543,7 +563,10 @@ export async function inspectCleanupState(
   client: AzureClient,
   options: CleanupOptions,
 ): Promise<CleanupState> {
-  const protectedDigests = await collectProtectedDigests(client, options);
+  const deploymentProtection = await collectDeploymentProtection(
+    client,
+    options,
+  );
   const cutoff = new Date(
     (options.now ?? new Date()).getTime() -
       RETENTION_DAYS * DAYS_TO_MILLISECONDS,
@@ -555,6 +578,12 @@ export async function inspectCleanupState(
       ),
     )
   ).flat();
+  const protectedDigests = new Set(deploymentProtection.protectedDigests);
+  for (const manifest of manifests) {
+    if (deploymentProtection.blockedRepositories.has(manifest.repository)) {
+      protectedDigests.add(manifestKey(manifest.repository, manifest.digest));
+    }
+  }
   const protectedWithDependencies = await expandProtectedDependencies(
     client,
     manifests,
@@ -564,10 +593,12 @@ export async function inspectCleanupState(
 
   return {
     protectedDigests: protectedWithDependencies,
+    blockedRepositories: deploymentProtection.blockedRepositories,
     decisions: buildCleanupDecisions(
       manifests,
       protectedWithDependencies,
       cutoff,
+      deploymentProtection.blockedRepositories,
     ),
   };
 }
@@ -613,6 +644,16 @@ export async function executeCleanup(
   ) {
     throw new Error(
       'Container App protected digests changed during cleanup; refusing deletion.',
+    );
+  }
+  if (
+    !sameSet(
+      initialState.blockedRepositories,
+      recheckedState.blockedRepositories,
+    )
+  ) {
+    throw new Error(
+      'Mutable-tag repository blocks changed during cleanup; refusing deletion.',
     );
   }
   if (

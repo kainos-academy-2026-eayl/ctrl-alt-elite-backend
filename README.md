@@ -44,15 +44,19 @@ deployment.
 The workflow lists every Container App visible to the Azure identity, checks
 all active and inactive revisions, and combines the image references from both
 the current app templates and revision templates, including init containers.
-The workflow requires every reference to the configured ACR to use an
-immutable digest (`repository@sha256:...`). Container Apps do not record which
-digest a mutable tag resolved to when a revision was created, so resolving a
-tag at cleanup time cannot protect the original image if that tag moved. The
-workflow also reads every retained OCI image index or Docker manifest list and
+New deployments resolve mutable tags to immutable digests before Terraform, so
+the `FRONTEND_IMAGE` and `BACKEND_IMAGE` repository variables can remain unset.
+Container Apps do not record which digest an older mutable tag resolved to when
+a revision was created. Therefore, if cleanup finds a mutable Container App or
+retained-revision reference, it protects every manifest in that repository.
+Cleanup can continue for other repositories, but no destructive action is
+taken in the affected repository until the mutable revision is removed.
+
+The workflow also reads every retained OCI image index or Docker manifest list and
 recursively protects its child platform manifests, including children of
 indexes retained only because they are less than 20 days old. The run aborts
 before deleting anything if a required app is missing, a revision cannot be
-read, an ACR reference is not digest-pinned, an index child cannot be read, or
+read, an index child cannot be read, or
 the protected digest set changes during the pre-delete recheck. Images
 belonging to other repositories in the same ACR are ignored by this cleanup.
 
