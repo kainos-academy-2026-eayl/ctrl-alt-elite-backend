@@ -194,6 +194,7 @@ jobs:
           name: release-manifest-${{ github.run_attempt }}
           path: ${{ runner.temp }}/release-manifest.json
           if-no-files-found: error
+          retention-days: 90
 
   build:
     name: Build container image

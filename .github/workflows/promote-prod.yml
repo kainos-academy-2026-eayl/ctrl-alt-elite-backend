@@ -1,26 +1,23 @@
 name: Promote release to prod
-run-name: Prod ${{ inputs.operation }} by @${{ github.actor }}
+run-name: Prod ${{ inputs.action }} ${{ inputs.release_run_id || inputs.plan_run_id }} by @${{ github.actor }}
 
 on:
   workflow_dispatch:
     inputs:
-      operation:
-        description: Plan a release or apply a saved plan
+      action:
+        description: "Prepare an image plan or apply a reviewed plan"
         required: true
-        default: plan
         type: choice
-        options:
-          - plan
-          - apply
+        default: plan
+        options: [plan, apply]
       release_run_id:
-        description: "Plan: CI run ID that uploaded the dev release manifest"
+        description: "For plan: CI run ID that uploaded the tested dev release manifest"
         type: string
       plan_run_id:
-        description: "Apply: run ID from the successful prod plan"
+        description: "For apply: Promote release to prod run ID containing the reviewed image plan"
         type: string
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: terraform-prod
@@ -29,46 +26,32 @@ concurrency:
 defaults:
   run:
     shell: bash
-    working-directory: my-infrastructure/prod
-
-env:
-  TF_IN_AUTOMATION: "true"
-  ARM_USE_OIDC: "false"
-  ARM_USE_CLI: "true"
-  ARM_RESOURCE_PROVIDER_REGISTRATIONS: none
-  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
-  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
 jobs:
   plan:
-    name: Show prod Terraform plan
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'plan'
+    name: Plan the tested images
+    if: github.ref == 'refs/heads/main' && inputs.action == 'plan'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       actions: read
-      contents: read
-      id-token: write
     steps:
-      - uses: actions/checkout@v4
       - name: Find the successful manifest run
         id: source
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_RUN_ID: ${{ inputs.release_run_id }}
+          PLAN_RUN_ID: ${{ inputs.plan_run_id }}
         run: |
-          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
-            echo '::error::Start a new prod plan run instead of rerunning a plan.'
-            exit 1
-          fi
-          if [[ ! "$RELEASE_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
-            echo '::error::Enter the numeric ID of a successful CI run that recorded a tested dev release.'
+          if [[ ! "$RELEASE_RUN_ID" =~ ^[1-9][0-9]*$ || -n "$PLAN_RUN_ID" ]]; then
+            echo '::error::For plan, enter only the numeric release_run_id of a tested CI run.'
             exit 1
           fi
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RELEASE_RUN_ID")
           if ! jq -e '
             .path == ".github/workflows/ci.yml" and .head_branch == "main" and
-            (.event == "push" or .event == "workflow_dispatch") and .conclusion == "success"
+            (.event == "push" or .event == "workflow_dispatch") and
+            .status == "completed" and .conclusion == "success"
           ' <<< "$run" >/dev/null; then
             echo '::error::The release manifest must come from a successful CI run on main.'
             exit 1
@@ -80,8 +63,7 @@ jobs:
           run-id: ${{ inputs.release_run_id }}
           name: release-manifest-${{ steps.source.outputs.attempt }}
           path: ${{ runner.temp }}/release
-      - name: Validate the release manifest
-        id: release
+      - name: Validate the manifest and record the image plan
         env:
           RELEASE_RUN_ID: ${{ inputs.release_run_id }}
           RELEASE_ATTEMPT: ${{ steps.source.outputs.attempt }}
@@ -89,201 +71,174 @@ jobs:
           ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
         run: |
           manifest="$RUNNER_TEMP/release/release-manifest.json"
-          if ! jq -e --arg run "$RELEASE_RUN_ID" --arg attempt "$RELEASE_ATTEMPT" \
-            --arg commit "$RELEASE_COMMIT" --arg registry "${ACR_LOGIN_SERVER:?}" '
+          plan="$RUNNER_TEMP/prod-image-plan.json"
+          if ! jq -se --arg run "$RELEASE_RUN_ID" --arg attempt "$RELEASE_ATTEMPT" \
+            --arg commit "$RELEASE_COMMIT" --arg registry "${ACR_LOGIN_SERVER:?}" \
+            --arg plan_run "$GITHUB_RUN_ID" --arg plan_attempt "$GITHUB_RUN_ATTEMPT" --arg plan_commit "$GITHUB_SHA" '
             def pinned($app):
               "\($registry)/ctrl-alt-elite-\($app)@sha256:" as $prefix |
-              startswith($prefix) and (ltrimstr($prefix) | test("^[0-9a-f]{64}$"));
-            .workflow == {run_id: $run, attempt: $attempt, commit: $commit} and
-            (.frontend.image | pinned("frontend")) and (.backend.image | pinned("backend")) and
-            any(.dev.tests[]; .path == "/health" and .result == "passed") and
-            any(.dev.tests[]; .path == "/api/products" and .result == "passed")
-          ' "$manifest" >/dev/null; then
+              type == "string" and startswith($prefix) and
+              (ltrimstr($prefix) | length == 64 and test("^[0-9a-f]{64}$"));
+            select(length == 1) | .[0] |
+            select(
+              .workflow == {run_id: $run, attempt: $attempt, commit: $commit} and
+              (.frontend.image | pinned("frontend")) and (.backend.image | pinned("backend")) and
+              any(.dev.tests[]; .path == "/health" and .result == "passed") and
+              any(.dev.tests[]; .path == "/api/products" and .result == "passed")
+            ) |
+            {plan: {run_id: $plan_run, attempt: $plan_attempt, commit: $plan_commit}, release: .}
+          ' "$manifest" > "$plan"; then
             echo '::error::The manifest does not contain a matching, tested digest pair.'
             exit 1
           fi
-          jq -r '"frontend=\(.frontend.image)\nbackend=\(.backend.image)"' "$manifest" >> "$GITHUB_OUTPUT"
           {
-            printf '### [Tested dev release %s](%s/%s/actions/runs/%s)\n\n' \
+            printf '### Image plan for [tested dev release %s](%s/%s/actions/runs/%s)\n\n' \
               "$RELEASE_RUN_ID" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$RELEASE_RUN_ID"
+            jq -r '"- Frontend: `\(.frontend.image)`\n- Backend: `\(.backend.image)`\n"' "$manifest"
             printf '%s\n' '```json'
             jq . "$manifest"
             printf '%s\n' '```'
+            printf '\nNo Azure changes were made. To deploy these images, run `apply` with `plan_run_id=%s`.\n' "$GITHUB_RUN_ID"
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Sign in with the prod Azure identity
-        uses: azure/login@v2
-        with:
-          client-id: ${{ vars.AZURE_PROD_CLIENT_ID }}
-          tenant-id: ${{ env.ARM_TENANT_ID }}
-          subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: 1.17.1
-          terraform_wrapper: false
-      - name: Create and encrypt the prod plan
-        env:
-          FRONTEND_IMAGE: ${{ steps.release.outputs.frontend }}
-          BACKEND_IMAGE: ${{ steps.release.outputs.backend }}
-          PLAN_CERTIFICATE: ${{ vars.PROD_PLAN_CERTIFICATE }}
-          TF_VAR_database_image: postgres:17-alpine
-        run: |
-          : "${PLAN_CERTIFICATE:?Set the public certificate used to encrypt saved plans}"
-          umask 077
-          plan="$RUNNER_TEMP/prod.tfplan"
-          certificate="$RUNNER_TEMP/plan-certificate.pem"
-          trap 'rm -f -- "$plan" "$certificate"' EXIT
-          terraform init -input=false -lock=false -lockfile=readonly -backend-config=use_oidc=false
-          terraform plan -input=false -lock=false -no-color -var-file=prod.tfvars \
-            -var="frontend_image=$FRONTEND_IMAGE" -var="backend_image=$BACKEND_IMAGE" -out="$plan"
-          if ! terraform show -json "$plan" | jq -e \
-            --arg frontend "$FRONTEND_IMAGE" --arg backend "$BACKEND_IMAGE" '
-            def image($app):
-              first(.planned_values.root_module.resources[] |
-                select(.address == "azurerm_container_app.\($app)") |
-                .values.template[].container[] | select(.name == $app) | .image);
-            def sidecars:
-              [.template[].container[] | select(.name != "backend") | {name, image}] | sort_by(.name);
-            all(.resource_changes[] | select(.mode == "managed");
-              .change.actions == ["no-op"] or (.change.actions == ["update"] and
-                (.address == "azurerm_container_app.frontend" or
-                  (.address == "azurerm_container_app.backend" and
-                   (.change.before | sidecars) == (.change.after | sidecars))))) and
-            image("frontend") == $frontend and image("backend") == $backend
-          ' >/dev/null; then
-            echo '::error::Plan must use the exact digest pair and may only update the existing prod apps without changing the database image.'
-            exit 1
-          fi
-          printf '%s\n' "$PLAN_CERTIFICATE" > "$certificate"
-          openssl cms -encrypt -binary -aes256 -outform DER -in "$plan" \
-            -out "$RUNNER_TEMP/prod.tfplan.enc" "$certificate"
-          checksum=$(sha256sum "$plan")
-          printf '%s\n' "${checksum%% *}" > "$RUNNER_TEMP/prod.tfplan.sha256"
       - uses: actions/upload-artifact@v4
-        id: upload
         with:
-          name: encrypted-prod-plan-1
-          path: |
-            ${{ runner.temp }}/prod.tfplan.enc
-            ${{ runner.temp }}/prod.tfplan.sha256
-          if-no-files-found: error
+          name: prod-image-plan-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/prod-image-plan.json
           retention-days: 1
-
-      - name: Report the saved plan
-        env:
-          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
-        run: |
-          {
-            printf '### Saved prod plan\n\n'
-            printf -- '- Run ID: `%s` (attempt `%s`)\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-            printf -- '- Planning commit: `%s`\n' "$GITHUB_SHA"
-            printf -- '- [Encrypted plan](%s) (expires after one day)\n\n' "$ARTIFACT_URL"
-            printf '%s\n' 'Check the digest pair above and the full diff in **Create and encrypt the prod plan**, then select **apply** in a new run with this run ID.'
-          } >> "$GITHUB_STEP_SUMMARY"
+          if-no-files-found: error
 
   apply:
-    name: Apply the saved prod plan
-    if: github.ref == 'refs/heads/main' && inputs.operation == 'apply'
+    name: Deploy and verify the reviewed images
+    if: github.ref == 'refs/heads/main' && inputs.action == 'apply'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     permissions:
       actions: read
       contents: read
       id-token: write
     steps:
-      - name: Find the successful prod plan run
-        working-directory: .
+      - name: Find the successful image plan run
+        id: source
         env:
           GH_TOKEN: ${{ github.token }}
           PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+          RELEASE_RUN_ID: ${{ inputs.release_run_id }}
         run: |
-          if [[ ! "$PLAN_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
-            echo '::error::Enter the numeric prod plan run ID from the plan summary.'
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo '::error::Start a new apply run instead of rerunning a deployment.'
             exit 1
           fi
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PLAN_RUN_ID/attempts/1")
+          if [[ ! "$PLAN_RUN_ID" =~ ^[1-9][0-9]*$ || -n "$RELEASE_RUN_ID" ]]; then
+            echo '::error::For apply, enter only the numeric plan_run_id of a reviewed image plan.'
+            exit 1
+          fi
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PLAN_RUN_ID")
           if ! jq -e --arg commit "$GITHUB_SHA" '
             .path == ".github/workflows/promote-prod.yml" and .head_branch == "main" and
-            .event == "workflow_dispatch" and .conclusion == "success" and .head_sha == $commit and
-            .run_attempt == 1
+            .event == "workflow_dispatch" and .status == "completed" and .conclusion == "success" and
+            .head_sha == $commit
           ' <<< "$run" >/dev/null; then
-            echo '::error::Use a successful prod plan from this commit on main. Plan again if main has changed.'
+            echo '::error::Use a successful image plan for the current main commit.'
             exit 1
           fi
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-      - name: Check that the release verification script is available
-        run: bash -n ../../scripts/check-release.sh
+          jq -r '"attempt=\(.run_attempt)"' <<< "$run" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.plan_run_id }}
-          name: encrypted-prod-plan-1
-          path: ${{ runner.temp }}/saved-plan
-      - uses: hashicorp/setup-terraform@v3
+          name: prod-image-plan-${{ steps.source.outputs.attempt }}
+          path: ${{ runner.temp }}/prod-plan
+      - name: Validate and load the reviewed image plan
+        id: release
+        env:
+          PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+          PLAN_ATTEMPT: ${{ steps.source.outputs.attempt }}
+          ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+        run: |
+          plan="$RUNNER_TEMP/prod-plan/prod-image-plan.json"
+          if ! jq -ser --arg run "$PLAN_RUN_ID" --arg attempt "$PLAN_ATTEMPT" \
+            --arg commit "$GITHUB_SHA" --arg registry "${ACR_LOGIN_SERVER:?}" '
+            def pinned($app):
+              "\($registry)/ctrl-alt-elite-\($app)@sha256:" as $prefix |
+              type == "string" and startswith($prefix) and
+              (ltrimstr($prefix) | length == 64 and test("^[0-9a-f]{64}$"));
+            select(length == 1) | .[0] |
+            select(
+              .plan == {run_id: $run, attempt: $attempt, commit: $commit} and
+              (.release.frontend.image | pinned("frontend")) and (.release.backend.image | pinned("backend"))
+            ) |
+            .release | "frontend=\(.frontend.image)\nbackend=\(.backend.image)"
+          ' "$plan" >> "$GITHUB_OUTPUT"; then
+            echo '::error::The image plan does not match the reviewed run or the release registry.'
+            exit 1
+          fi
+      - uses: actions/checkout@v4
         with:
-          terraform_version: 1.17.1
-          terraform_wrapper: false
+          persist-credentials: false
+      - name: Check that the release verification script is available
+        run: bash -n scripts/check-release.sh
       - name: Sign in with the prod Azure identity
         uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_PROD_CLIENT_ID }}
-          tenant-id: ${{ env.ARM_TENANT_ID }}
-          subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
-      - name: Apply and verify the exact saved plan
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy only the application images
         env:
           GH_TOKEN: ${{ github.token }}
+          SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           PLAN_RUN_ID: ${{ inputs.plan_run_id }}
+          FRONTEND_IMAGE: ${{ steps.release.outputs.frontend }}
+          BACKEND_IMAGE: ${{ steps.release.outputs.backend }}
         run: |
-          umask 077
-          key="$RUNNER_TEMP/plan-key.pem"
-          plan="$RUNNER_TEMP/prod.tfplan"
-          saved_plan="$RUNNER_TEMP/saved-plan"
-          trap 'rm -f -- "$key" "$plan"' EXIT
-          checksum=$(<"$saved_plan/prod.tfplan.sha256")
-          if [[ ! "$checksum" =~ ^[0-9a-f]{64}$ ]]; then
-            echo '::error::The saved plan has no valid checksum. Create a new prod plan.'
+          group=rg-ctrl-alt-elite-tf-prod
+          frontend=ctrl-alt-elite-frontend-prod
+          backend=ctrl-alt-elite-backend-prod
+
+          current_image() {
+            local app=$1 container=$2
+            az containerapp show --resource-group "$group" --name "$app" \
+              --query "properties.template.containers[?name=='$container'].image | [0]" \
+              --output tsv --only-show-errors
+          }
+
+          deploy_image() {
+            local app=$1 container=$2 current=$3 image=$4
+            if [[ "$current" == "$image" ]]; then
+              printf '%s already targets %s\n' "$app" "$image"
+              return
+            fi
+            az containerapp update --resource-group "$group" --name "$app" \
+              --container-name "$container" --image "$image" --no-wait --output none --only-show-errors
+            # Poll the app itself so the identity does not need broader ARM operation-status access.
+            az resource wait --ids "/subscriptions/$SUBSCRIPTION_ID/resourceGroups/$group/providers/Microsoft.App/containerApps/$app" \
+              --api-version 2025-07-01 --interval 5 --timeout 120 --only-show-errors \
+              --custom "properties.provisioningState == 'Succeeded' && properties.latestReadyRevisionName && properties.latestReadyRevisionName == properties.latestRevisionName && (properties.template.containers[?name=='$container'].image | [0]) == '$image'"
+          }
+
+          frontend_current=$(current_image "$frontend" frontend)
+          backend_current=$(current_image "$backend" backend)
+          if [[ -z "$frontend_current" || -z "$backend_current" ]]; then
+            echo '::error::Both prod apps must already have their named application containers.'
             exit 1
           fi
-          az keyvault secret download --vault-name CtrlVaultElite-Prod --name prod-plan-private-key \
-            --file "$key" --encoding utf-8 --only-show-errors
-          openssl cms -decrypt -binary -inform DER -inkey "$key" -out "$plan" \
-            -in "$saved_plan/prod.tfplan.enc"
-          if ! printf '%s  %s\n' "$checksum" "$plan" | sha256sum -c -; then
-            echo '::error::Saved plan does not match its stored checksum.'
-            exit 1
-          fi
-          terraform init -input=false -lockfile=readonly -backend-config=use_oidc=false
-          images=$(terraform show -json "$plan" | jq -er '
-            [.planned_values.root_module.resources[]
-              | select(.address == "azurerm_container_app.frontend" or .address == "azurerm_container_app.backend")
-              | .name as $app | .values.template[].container[]
-              | select(.name == $app) | {key: $app, value: .image}]
-            | from_entries
-            | select(.frontend != null and .backend != null)
-            | [.frontend, .backend] | @tsv
-          ')
-          IFS=$'\t' read -r FRONTEND_IMAGE BACKEND_IMAGE <<< "$images"
-          export FRONTEND_IMAGE BACKEND_IMAGE
-          {
-            printf '### Prod apply requested by @%s\n\n' "$GITHUB_ACTOR"
-            printf -- '- [Saved plan](%s/%s/actions/runs/%s/attempts/1)\n' \
-              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PLAN_RUN_ID"
-          } >> "$GITHUB_STEP_SUMMARY"
+
           main_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
           checkout_commit=$(git rev-parse HEAD)
           if [[ "$main_commit" != "$GITHUB_SHA" || "$main_commit" != "$checkout_commit" ]]; then
-            echo '::error::Main has moved since this plan or apply was started. Create a new prod plan on main.'
+            echo '::error::Main has moved since this promotion started. Start a new promotion on main.'
             exit 1
           fi
-          if ! terraform apply -input=false -lock-timeout=5m "$plan"; then
-            echo '::error::Apply failed. If the plan is stale, create a new prod plan.'
-            exit 1
-          fi
-          smoke=$(bash ../../scripts/check-release.sh rg-ctrl-alt-elite-tf-prod \
-            ctrl-alt-elite-frontend-prod ctrl-alt-elite-backend-prod)
+
+          deploy_image "$backend" backend "$backend_current" "$BACKEND_IMAGE"
+          deploy_image "$frontend" frontend "$frontend_current" "$FRONTEND_IMAGE"
+
+          smoke=$(bash scripts/check-release.sh "$group" "$frontend" "$backend")
           {
             printf '\n### Verified prod release\n\n'
+            printf -- '- [Reviewed image plan %s](%s/%s/actions/runs/%s)\n' \
+              "$PLAN_RUN_ID" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PLAN_RUN_ID"
+            printf -- '- Storefront: %s\n' "$(jq -er '.url' <<< "$smoke")"
             printf -- '- Frontend: `%s`\n- Backend: `%s`\n\n' "$FRONTEND_IMAGE" "$BACKEND_IMAGE"
             printf '%s\n' '```json' "$smoke" '```'
           } >> "$GITHUB_STEP_SUMMARY"
