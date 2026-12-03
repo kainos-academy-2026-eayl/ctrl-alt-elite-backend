@@ -98,6 +98,11 @@ model order {
     postcode             String? @db.VarChar(8)
     delivery_option      String? @db.VarChar(20)
     delivery_price_pence Int     @default(0)
+
+    // CREDIT orders are paid from the account balance; CARD orders through
+    // Stripe Checkout, and wait in AWAITING_PAYMENT until Stripe confirms.
+    payment_method             String  @default("CREDIT") @db.VarChar(10)
+    stripe_checkout_session_id String? @unique @db.VarChar(255)
     
     products     order_products[]
 

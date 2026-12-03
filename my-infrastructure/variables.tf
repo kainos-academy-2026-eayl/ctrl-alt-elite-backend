@@ -92,6 +92,20 @@ variable "database_password" {
   sensitive   = true
 }
 
+variable "stripe_secret_key" {
+  description = "Stripe secret key (sk_...). Leave empty to disable card payments"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "stripe_webhook_secret" {
+  description = "Signing secret (whsec_...) of the Stripe Dashboard webhook endpoint for this environment"
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
 variable "database_image" {
   description = "PostgreSQL image used by the database sidecar"
   type        = string

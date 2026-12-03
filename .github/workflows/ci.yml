@@ -72,6 +72,8 @@ jobs:
       TF_VAR_frontend_origin: ${{ secrets.FRONTEND_ORIGIN }}
       TF_VAR_database_password: ${{ secrets.DATABASE_PASSWORD }}
       TF_VAR_alert_email_address: ${{ secrets.ALERT_EMAIL_ADDRESS }}
+      TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
+      TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
     steps:
       - name: Check out code
         uses: actions/checkout@v4

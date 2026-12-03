@@ -113,6 +113,14 @@ resource "azurerm_container_app" "backend" {
     ])
   }
 
+  dynamic "secret" {
+    for_each = local.stripe_secrets
+    content {
+      name  = secret.key
+      value = secret.value
+    }
+  }
+
   template {
     min_replicas = 1
     max_replicas = 1
@@ -156,6 +164,23 @@ resource "azurerm_container_app" "backend" {
       env {
         name        = "JWT_SECRET"
         secret_name = "jwt-secret"
+      }
+
+      # Card payments are only switched on when a Stripe key is supplied.
+      dynamic "env" {
+        for_each = local.stripe_env
+        content {
+          name        = env.key
+          secret_name = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.stripe_enabled ? [var.frontend_origin] : []
+        content {
+          name  = "STOREFRONT_ORIGIN"
+          value = env.value
+        }
       }
     }
     container {
@@ -209,6 +234,21 @@ resource "azurerm_container_app" "backend" {
 
 
 locals {
+  # for_each keys cannot be sensitive, so only the "is it set?" flags are
+  # unwrapped; the secret values themselves stay sensitive.
+  stripe_enabled         = nonsensitive(var.stripe_secret_key != "")
+  stripe_webhook_enabled = local.stripe_enabled && nonsensitive(var.stripe_webhook_secret != "")
+
+  stripe_secrets = merge(
+    local.stripe_enabled ? { "stripe-secret-key" = var.stripe_secret_key } : {},
+    local.stripe_webhook_enabled ? { "stripe-webhook-secret" = var.stripe_webhook_secret } : {},
+  )
+
+  stripe_env = merge(
+    local.stripe_enabled ? { STRIPE_SECRET_KEY = "stripe-secret-key" } : {},
+    local.stripe_webhook_enabled ? { STRIPE_WEBHOOK_SECRET = "stripe-webhook-secret" } : {},
+  )
+
   database_password_uri_encoded = replace(
     urlencode(var.database_password),
     "+",

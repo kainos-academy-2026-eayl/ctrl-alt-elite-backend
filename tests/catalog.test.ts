@@ -93,6 +93,9 @@ test('repository aggregates units sold by product in the database', async () => 
   assert.deepEqual(groupBy.mock.calls[0]?.arguments, [
     {
       by: ['product_id'],
+      where: {
+        order: { order_status: { notIn: ['AWAITING_PAYMENT', 'CANCELLED'] } },
+      },
       _sum: { amount: true },
       orderBy: { product_id: 'asc' },
     },

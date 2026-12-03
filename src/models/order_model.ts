@@ -52,6 +52,14 @@ export function findDeliveryOption(id: string): DeliveryOption | undefined {
   return DELIVERY_OPTIONS.find((option) => option.id === id);
 }
 
+export const PAYMENT_METHODS = ['credit', 'card'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+/** Card orders hold their stock in this status until Stripe confirms payment. */
+export const AWAITING_PAYMENT = 'AWAITING_PAYMENT';
+/** The status of a paid order that is ready to be fulfilled. */
+export const PAID_ORDER_STATUS = 'PENDING';
+
 const UK_POSTCODE = /^([A-Z]{1,2}\d[A-Z\d]?)\s*(\d[A-Z]{2})$/;
 const PHONE_CHARACTERS = /^[\d\s+().-]+$/;
 // UK numbers in national form: 01 has 9 or 10 digits after the 0, 08 has 9
@@ -117,6 +125,9 @@ export const orderSchema = z
     deliveryOption: z.enum(deliveryOptionIds, {
       error: 'Choose a delivery option.',
     }),
+    paymentMethod: z
+      .enum(PAYMENT_METHODS, { error: 'Choose a payment method.' })
+      .default('credit'),
   })
   .refine(
     (data) => {
@@ -145,6 +156,7 @@ export const orderSelect = {
   postcode: true,
   delivery_option: true,
   delivery_price_pence: true,
+  payment_method: true,
   products: {
     select: {
       product_id: true,
@@ -163,7 +175,19 @@ export const accountSelect = {
   creditBalancePence: true,
 } as const satisfies Prisma.UserSelect;
 
+/** The payment state of an order, which is never sent to the browser. */
+export const orderPaymentSelect = {
+  id: true,
+  order_status: true,
+  payment_method: true,
+  stripe_checkout_session_id: true,
+} as const satisfies Prisma.orderSelect;
+
 export type CreateOrderInput = z.infer<typeof orderSchema>;
+
+export type OrderPayment = Prisma.orderGetPayload<{
+  select: typeof orderPaymentSelect;
+}>;
 
 export type Order = Prisma.orderGetPayload<{
   select: typeof orderSelect;
@@ -192,6 +216,7 @@ export interface OrderResponseDto {
   itemsTotalPence: number;
   deliveryPricePence: number;
   totalPence: number;
+  paymentMethod: PaymentMethod;
   delivery: { id: string; name: string; description: string } | null;
   customer: {
     firstName: string;
@@ -231,6 +256,7 @@ export function toOrderResponse(order: Order): OrderResponseDto {
     itemsTotalPence: items.reduce((sum, item) => sum + item.lineTotalPence, 0),
     deliveryPricePence: order.delivery_price_pence,
     totalPence: toPence(order.order_total),
+    paymentMethod: order.payment_method === 'CARD' ? 'card' : 'credit',
     delivery: delivery
       ? {
           id: delivery.id,

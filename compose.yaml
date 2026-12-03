@@ -59,6 +59,10 @@ services:
       JWT_SECRET: ${JWT_SECRET:-} # secret for signing login tokens; must match the frontend's
       # Origin the backend allows for CORS (the frontend URL in your browser).
       FRONTEND_ORIGIN: ${DOCKER_FRONTEND_ORIGIN:-http://localhost:${FRONTEND_PORT:-3000}}
+      # Optional card payments (see README); empty keeps credit-only checkout.
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STOREFRONT_ORIGIN: ${STOREFRONT_ORIGIN:-http://localhost:${FRONTEND_PORT:-3000}}
     ports:
       - "127.0.0.1:${BACKEND_PORT:-3001}:3001"
     depends_on:

@@ -230,7 +230,8 @@ show its temporary-unavailable message.
 `GET /api/products/popular?limit=6` feeds the homepage conveyor belt. It returns
 `{ "products": [{ "id", "name", "price", "imageUrl" }] }`, where `price` is a
 2 decimal place string such as `"24.99"`. Only in-stock products are included,
-ranked by total units ordered. If too few products have been ordered, the
+ranked by total units ordered (unpaid and cancelled orders do not count). If
+too few products have been ordered, the
 remaining slots are filled with the newest in-stock products. `limit` defaults
 to 6 and is capped at 20; a missing or invalid value uses the default. It is
 served by the catalogue controller, service and repository.
@@ -250,7 +251,8 @@ optional query parameters, which can be combined
 
 Bad values are ignored rather than rejected, like the search term.
 `recommended` keeps the existing order (name order, or search relevance) with
-in-stock products first. `most-bought` ranks by total units ordered, then name.
+in-stock products first. `most-bought` ranks by total units ordered (excluding
+unpaid and cancelled orders), then name.
 
 Both responses also include:
 
@@ -449,8 +451,9 @@ may span at most 366 days (inclusive). The range is inclusive and in UTC, from
 }
 ```
 
-- `CANCELLED` orders are excluded from `totalOrders`, revenue, `unitsSold`,
-  `dailySales` and `topProducts`, but are counted in `ordersByStatus`.
+- `CANCELLED` and unpaid (`AWAITING_PAYMENT`) card orders are excluded from
+  `totalOrders`, revenue, `unitsSold`, `dailySales` and `topProducts`, but are
+  counted in `ordersByStatus`.
 - `ordersByStatus` only lists statuses that have orders, in lifecycle order.
 - `dailySales` has one row per UTC day that has orders, ascending by date.
 - `topProducts` is the top 10 by `revenuePence`, highest first.
@@ -799,22 +802,29 @@ If a stored basket id returns `404`, the frontend should create a new basket.
 
 ## Checkout API
 
-Customers pay for orders from the credit balance on their account. Every
-account starts with £500.00 (`User.creditBalancePence`, default `50000`), and the
-database will not let a balance go below zero. Apply the migration with
-`npm run db:deploy` (or `npm run db:migrate` locally).
+Customers pay for orders from the credit balance on their account or, when
+Stripe is configured, by card on Stripe's hosted Checkout page (see
+[Card payments with Stripe](#card-payments-with-stripe)). Every account starts
+with £500.00 (`User.creditBalancePence`, default `50000`), and the database will
+not let a balance go below zero. Apply the migrations with `npm run db:deploy`
+(or `npm run db:migrate` locally).
 
 | Method | Path | Login | Success |
 | --- | --- | --- | --- |
 | `GET` | `/api/delivery-options` | no | `200`, `{ "deliveryOptions": [...] }` |
+| `GET` | `/api/payment-methods` | no | `200`, `{ "paymentMethods": ["credit", "card"] }` (`["credit"]` without Stripe) |
 | `GET` | `/api/account` | yes | `200`, `{ "account": { firstName, lastName, email, creditBalancePence } }` |
-| `POST` | `/api/orders` | yes | `201`, `{ "order": { ... }, "creditBalancePence": 45101 }`, plus `Location` header |
-| `GET` | `/api/orders/:orderId` | yes | `200`, same shape as `POST`, for the customer's own order only |
+| `POST` | `/api/orders` | yes | `201`, `{ "order": { ... }, "creditBalancePence": 45101 }`, plus `Location` header; card orders also have `checkoutUrl` |
+| `GET` | `/api/orders/:orderId` | yes | `200`, same shape as `POST` (without `checkoutUrl`), for the customer's own order only |
+| `POST` | `/api/orders/:orderId/payment/refresh` | yes | `200`, the order after asking Stripe whether an unpaid card order has been paid |
+| `POST` | `/api/orders/:orderId/payment/cancel` | yes | `200`, the order after closing its unpaid Stripe Checkout Session and releasing its stock |
+| `POST` | `/api/payments/stripe/webhook` | Stripe signature | `200`, `{ "received": true }` |
 
 "Login" means `Authorization: Bearer <token>` from `POST /api/auth/login`, for
 any role. The customer always comes from the token, never from the body.
-Responses from these endpoints, except the delivery options, are sent with
-`Cache-Control: no-store`.
+Responses from these endpoints, except the delivery and payment options, are
+sent with `Cache-Control: no-store`. Every order response includes
+`paymentMethod` (`credit` or `card`).
 
 Delivery options and their prices are fixed by the backend
 ([src/models/order_model.ts](src/models/order_model.ts)):
@@ -834,9 +844,12 @@ Delivery options and their prices are fixed by the backend
   "items": [{ "productId": "99a89432-b64d-4c54-b6af-71591fdb0a22", "quantity": 2 }],
   "customer": { "firstName": "Sam", "lastName": "Jones", "email": "sam@example.com", "phone": "07700 900123" },
   "address": { "line1": "1 High Street", "line2": "", "town": "Belfast", "postcode": "bt11aa" },
-  "deliveryOption": "express"
+  "deliveryOption": "express",
+  "paymentMethod": "card"
 }
 ```
+
+`paymentMethod` is optional and defaults to `credit`.
 
 Phone numbers must be UK numbers made of digits, with only spaces, `+`,
 brackets, dots and dashes allowed between them. They are stored in national
@@ -846,10 +859,12 @@ in the standard form, for example `BT1 1AA`. In a single transaction the order s
 1. Reads each product's price and stock from the database.
 2. Reduces each product's stock with a guarded update (`stock >= quantity`), in
    product id order, so two orders can never sell the same last item.
-3. Charges the items plus the delivery price to the customer's credit with a
-   guarded update (`creditBalancePence >= total`).
-4. Saves the order (status `PENDING`), its contact, address and delivery
-   details, and the unit price paid for each product.
+3. For credit, charges the items plus the delivery price to the customer's
+   credit with a guarded update (`creditBalancePence >= total`). Card orders
+   leave the credit unchanged.
+4. Saves the order (status `PENDING` for credit, `AWAITING_PAYMENT` for card),
+   its contact, address and delivery details, and the unit price paid for each
+   product.
 
 If any step fails, nothing is saved and no stock or credit changes. The order
 total is worked out in whole pence and stored in pounds in `order_total`.
@@ -859,9 +874,75 @@ total is worked out in whole pence and stored in pounds in `order_total`.
 | `400` | Invalid details, duplicate products or an unknown delivery option: `{ message, errors: [{ field, message }] }` |
 | `401` | Missing or invalid login token |
 | `404` | A product, or the order, does not exist (other customers' orders also return `404`) |
-| `409` | Not enough stock, or not enough credit, for example `Your credit balance of £10.00 is not enough to pay £60.47.` |
+| `409` | Not enough stock, not enough credit (for example `Your credit balance of £10.00 is not enough to pay £60.47.`), or card payments are unavailable |
 | `415` | `POST` body is not `application/json` |
 | `503` | The database was unavailable, or a transaction conflict means the customer should try again |
+
+### Card payments with Stripe
+
+Card payments use [Stripe Checkout](https://docs.stripe.com/payments/checkout)
+in `payment` mode, so card details only ever go to Stripe. They are switched on
+by setting `STRIPE_SECRET_KEY`; without it only credit is offered.
+
+| Variable | Purpose |
+| --- | --- |
+| `STRIPE_SECRET_KEY` | Secret key from the Stripe Dashboard (use the sandbox `sk_test_...` key for development). Never commit it. |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret (`whsec_...`) for the webhook endpoint. Without it, webhooks are rejected and orders are only updated when the customer returns from Stripe. |
+| `STOREFRONT_ORIGIN` | The frontend's public origin, for example `http://localhost:3000`. Required with `STRIPE_SECRET_KEY`; Stripe returns customers to `/checkout/payment/complete` or `/checkout/payment/cancelled` there. |
+
+How a card order works:
+
+1. `POST /api/orders` with `"paymentMethod": "card"` reserves the stock, saves
+   the order as `AWAITING_PAYMENT` and creates a Checkout Session (prices from
+   the database, in GBP, delivery as its own line, expiring after 35 minutes).
+   The response's `checkoutUrl` is the Stripe page to send the customer to. If
+   the session cannot be created, the order is cancelled, its stock released
+   and `409` returned.
+2. When Stripe reports the session paid (`checkout.session.completed` or
+   `checkout.session.async_payment_succeeded`), the order moves to `PENDING`.
+3. When the session expires (`checkout.session.expired`), payment fails
+   (`checkout.session.async_payment_failed`) or the customer cancels, the order
+   moves to `CANCELLED` and its stock is put back.
+
+Placing any new order first cancels the customer's earlier unpaid card
+checkouts (for example after they went back from Stripe), so stock is never held
+twice for one customer.
+
+Every step is guarded on `AWAITING_PAYMENT`, so repeated webhooks and the
+return-page refresh never apply twice. If a session is paid after its order was
+cancelled, a `paid_order_was_cancelled` error is logged so the payment can be
+refunded in the Stripe Dashboard.
+
+To try it locally with a Stripe sandbox:
+
+1. In the Stripe Dashboard, open your sandbox, then **Developers → API keys**
+   and copy the **Secret key** into `.env` as `STRIPE_SECRET_KEY`. Set
+   `STOREFRONT_ORIGIN=http://localhost:3000`.
+2. Install the [Stripe CLI](https://docs.stripe.com/stripe-cli) (for example
+   `brew install stripe/stripe-cli/stripe`), run `stripe login`, then forward
+   events to the backend:
+
+   ```sh
+   stripe listen --forward-to localhost:3001/api/payments/stripe/webhook \
+     --events checkout.session.completed,checkout.session.async_payment_succeeded,checkout.session.async_payment_failed,checkout.session.expired
+   ```
+
+   Put the `whsec_...` secret it prints into `.env` as `STRIPE_WEBHOOK_SECRET`
+   and restart the backend.
+3. Pay with the [test card](https://docs.stripe.com/testing) `4242 4242 4242 4242`,
+   any future expiry date and any CVC.
+
+In a deployed environment, add a webhook endpoint in the Stripe Dashboard
+(**Developers → Webhooks**) for the four events above, pointing at
+`https://<frontend>/api/payments/stripe/webhook` (the frontend proxies `/api`
+here unchanged), and use its signing secret.
+
+The CI `terraform` job deploys these from the `STRIPE_SECRET_KEY` and
+`STRIPE_WEBHOOK_SECRET` GitHub Actions secrets, stored as Container App secrets
+on the backend. `STOREFRONT_ORIGIN` is set to the `FRONTEND_ORIGIN` value. If
+`STRIPE_SECRET_KEY` is empty, card payments stay switched off. The
+`whsec_...` secret printed by `stripe listen` only works locally; the deployed
+backend needs the signing secret of the Dashboard webhook endpoint.
 
 ### Block merges when CI fails
 

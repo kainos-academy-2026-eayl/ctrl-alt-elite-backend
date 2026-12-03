@@ -4,6 +4,7 @@ import {
   IN_STOCK,
   type PopularProduct,
   popularProductSelect,
+  SOLD_ORDER,
 } from '../models/popular_products_model';
 
 export function createCatalogRepository(database: CatalogDatabase) {
@@ -24,6 +25,7 @@ export function createCatalogRepository(database: CatalogDatabase) {
     async findUnitsSold(): Promise<Map<string, number>> {
       const sales = await database.order_products.groupBy({
         by: ['product_id'],
+        where: { order: SOLD_ORDER },
         _sum: { amount: true },
         orderBy: { product_id: 'asc' },
       });
@@ -35,7 +37,7 @@ export function createCatalogRepository(database: CatalogDatabase) {
     async findTopSellingIds(limit: number): Promise<string[]> {
       const sales = await database.order_products.groupBy({
         by: ['product_id'],
-        where: { product: IN_STOCK },
+        where: { order: SOLD_ORDER, product: IN_STOCK },
         _sum: { amount: true },
         orderBy: [{ _sum: { amount: 'desc' } }, { product_id: 'asc' }],
         take: limit,

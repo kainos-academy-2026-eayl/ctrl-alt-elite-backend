@@ -200,7 +200,7 @@ test('all report queries use a repeatable-read transaction', async () => {
   assert.deepEqual(transactionOptions, [{ isolationLevel: 'RepeatableRead' }]);
 });
 
-test('cancelled orders are excluded from revenue, units and top products but not ordersByStatus', async () => {
+test('cancelled and unpaid orders are excluded from revenue, units and top products but not ordersByStatus', async () => {
   const { app, order, orderProducts, sql, token } = await fixture();
   await request(app)
     .get(`${sales}?from=2026-11-01&to=2026-11-05`)
@@ -213,11 +213,13 @@ test('cancelled orders are excluded from revenue, units and top products but not
   const aggregate = (
     orderProducts.aggregate.mock.calls[0] as { arguments: unknown[] }
   ).arguments[0] as { where: { order: { order_status: unknown } } };
-  assert.deepEqual(aggregate.where.order.order_status, { not: 'CANCELLED' });
+  assert.deepEqual(aggregate.where.order.order_status, {
+    notIn: ['CANCELLED', 'AWAITING_PAYMENT'],
+  });
 
   assert.equal(sql.length, 2);
   for (const text of sql) {
-    assert.match(text, /<> 'CANCELLED'/);
+    assert.match(text, /NOT IN \('CANCELLED', 'AWAITING_PAYMENT'\)/);
   }
 });
 

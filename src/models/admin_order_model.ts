@@ -3,6 +3,7 @@ import type { Prisma } from '../generated/prisma/client';
 import { findDeliveryOption, toPence } from './order_model';
 
 export const ORDER_STATUSES = [
+  'AWAITING_PAYMENT',
   'PENDING',
   'PROCESSING',
   'SHIPPED',
