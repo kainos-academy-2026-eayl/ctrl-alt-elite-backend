@@ -7,8 +7,8 @@ environment                    = "dev"
 owner                          = "caolan"
 
 acr_login_server = "acraiacademy26.azurecr.io"
-# backend_image and frontend_image come from the BACKEND_IMAGE and FRONTEND_IMAGE
-# GitHub repository variables (TF_VAR_*). Values here would override them.
+# In CI, backend_image and frontend_image are set to the ACR latest digests
+# (TF_VAR_*). Values here would override them.
 database_image = "postgres:17-alpine"
 
 # Turns on GET /api/test-error (always 500) for testing Grafana and the 5xx alert.
