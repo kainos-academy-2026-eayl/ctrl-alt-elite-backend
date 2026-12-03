@@ -107,17 +107,14 @@ output and confirm the backend's ingress is internal.
 
 ### Promote a tested release
 
-Set the `FRONTEND_IMAGE` and `BACKEND_IMAGE` repository variables to the full
-ACR references for the two published images, including the unchanged image if
-only one changed. Use full commit-SHA tags or digest references. On a push to
-`main` or a manual **CI** run on `main`, the **Terraform dev** job resolves
-commit-SHA tags to digests before deploying. It then verifies that those exact
-digests are serving dev and tests `/health` and `/api/products`. After the
-checks pass, the same run uploads `release-manifest.json` with the CI commit
-and run, both image digests, any supplied image commit SHAs, and the dev test
-results. Leave both variables unset for the default dev-only rollout from
-`latest`; that run won't upload a release manifest. A partial pair or a
-mutable tag in either variable is rejected on `main`.
+Once both intended images are tagged `latest` in ACR, manually run **CI** on
+`main`. No image inputs or repository variables are needed. The **Terraform
+dev** job resolves both tags to digests, deploys and verifies that exact pair
+in dev, and tests `/health` and `/api/products`. Only after the checks pass
+does it upload `release-manifest.json` with the CI run and commit, both image
+digests, and the dev test results. Later changes to `latest` do not affect
+that manifest. Pushes to `main` still deploy to dev automatically, but do
+not produce a release manifest or deploy to prod.
 
 **One-time setup:**
 
@@ -157,7 +154,7 @@ mutable tag in either variable is rejected on `main`.
 
 **Deploy:**
 
-1. Review the digest pair in the successful **CI** run that uploaded the
+1. Review the digest pair in the successful manual **CI** run that uploaded the
    dev manifest. Run **Promote release to prod** on `main` with `action=plan`
    and that CI run ID as `release_run_id`. The plan shows the exact two
    digests and does not sign in to Azure.
