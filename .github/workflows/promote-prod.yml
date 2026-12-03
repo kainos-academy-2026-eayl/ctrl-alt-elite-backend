@@ -57,6 +57,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_RUN_ID: ${{ inputs.release_run_id }}
         run: |
+          if [[ "$GITHUB_RUN_ATTEMPT" != 1 ]]; then
+            echo '::error::Start a new prod plan run instead of rerunning a plan.'
+            exit 1
+          fi
           if [[ ! "$RELEASE_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
             echo '::error::Enter the numeric ID of a successful CI run that recorded a tested dev release.'
             exit 1
@@ -109,7 +113,7 @@ jobs:
       - name: Sign in with the non-deploying prod planning identity
         uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          client-id: ${{ vars.AZURE_PROD_PLAN_CLIENT_ID }}
           tenant-id: ${{ env.ARM_TENANT_ID }}
           subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
       - uses: hashicorp/setup-terraform@v3
@@ -157,7 +161,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         id: upload
         with:
-          name: encrypted-prod-plan-${{ github.run_attempt }}
+          name: encrypted-prod-plan-1
           path: |
             ${{ runner.temp }}/prod.tfplan.enc
             ${{ runner.temp }}/prod.tfplan.sha256
@@ -187,7 +191,6 @@ jobs:
       id-token: write
     steps:
       - name: Find the successful prod plan run
-        id: plan_source
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
@@ -197,21 +200,25 @@ jobs:
             echo '::error::Enter the numeric prod plan run ID from the plan summary.'
             exit 1
           fi
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PLAN_RUN_ID")
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PLAN_RUN_ID/attempts/1")
           if ! jq -e --arg commit "$GITHUB_SHA" '
             .path == ".github/workflows/promote-prod.yml" and .head_branch == "main" and
-            .event == "workflow_dispatch" and .conclusion == "success" and .head_sha == $commit
+            .event == "workflow_dispatch" and .conclusion == "success" and .head_sha == $commit and
+            .run_attempt == 1
           ' <<< "$run" >/dev/null; then
             echo '::error::Use a successful prod plan from this commit on main. Plan again if main has changed.'
             exit 1
           fi
-          jq -r '"attempt=\(.run_attempt)"' <<< "$run" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - name: Check that the release verification script is available
+        run: bash -n ../../scripts/check-release.sh
       - uses: actions/download-artifact@v4
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.plan_run_id }}
-          name: encrypted-prod-plan-${{ steps.plan_source.outputs.attempt }}
+          name: encrypted-prod-plan-1
           path: ${{ runner.temp }}/saved-plan
       - uses: hashicorp/setup-terraform@v3
         with:
@@ -220,13 +227,13 @@ jobs:
       - name: Sign in with the prod deploy identity
         uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          client-id: ${{ vars.AZURE_PROD_DEPLOY_CLIENT_ID }}
           tenant-id: ${{ env.ARM_TENANT_ID }}
           subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
       - name: Apply and verify the exact saved plan
         env:
+          GH_TOKEN: ${{ github.token }}
           PLAN_RUN_ID: ${{ inputs.plan_run_id }}
-          PLAN_ATTEMPT: ${{ steps.plan_source.outputs.attempt }}
         run: |
           umask 077
           key="$RUNNER_TEMP/plan-key.pem"
@@ -260,9 +267,15 @@ jobs:
           export FRONTEND_IMAGE BACKEND_IMAGE
           {
             printf '### Prod apply requested by @%s\n\n' "$GITHUB_ACTOR"
-            printf -- '- [Saved plan](%s/%s/actions/runs/%s/attempts/%s)\n' \
-              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PLAN_RUN_ID" "$PLAN_ATTEMPT"
+            printf -- '- [Saved plan](%s/%s/actions/runs/%s/attempts/1)\n' \
+              "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$PLAN_RUN_ID"
           } >> "$GITHUB_STEP_SUMMARY"
+          main_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          checkout_commit=$(git rev-parse HEAD)
+          if [[ "$main_commit" != "$GITHUB_SHA" || "$main_commit" != "$checkout_commit" ]]; then
+            echo '::error::Main has moved since this plan or apply was started. Create a new prod plan on main.'
+            exit 1
+          fi
           if ! terraform apply -input=false -lock-timeout=5m "$plan"; then
             echo '::error::Apply failed. If the plan is stale, create a new prod plan.'
             exit 1

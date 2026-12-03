@@ -81,85 +81,68 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      # Pins each app to the digest behind its latest tag, so every new image
-      # changes the Terraform input and rolls out a new revision.
-      - name: Resolve latest image digests
+      - name: Select and pin the dev images
+        id: release_images
+        shell: bash
         env:
           ACR_NAME: ${{ vars.ACR_CTRL }}
           ACR_LOGIN_SERVER: ${{ vars.ACR_LOGIN_SERVER }}
+          FRONTEND_IMAGE: ${{ vars.FRONTEND_IMAGE }}
+          BACKEND_IMAGE: ${{ vars.BACKEND_IMAGE }}
         run: |
-          for app in backend frontend; do
-            repository="ctrl-alt-elite-$app"
-            digest=$(az acr repository show --name "$ACR_NAME" \
-              --image "$repository:latest" --query digest --output tsv)
+          registry="${ACR_LOGIN_SERVER:?}"
+          is_release_ref() {
+            local image=$1 repository="$registry/ctrl-alt-elite-$2"
+            [[ "$image" == "$repository"* && "${image#"$repository"}" =~ ^(:[0-9a-f]{40}|@sha256:[0-9a-f]{64})$ ]]
+          }
+          resolve_image() {
+            local app=$1 image=$2 digest
+            if [[ "$image" == *@sha256:* ]]; then
+              printf '%s\n' "$image"
+              return
+            fi
+            digest=$(az acr repository show --name "${ACR_NAME:?}" \
+              --image "${image#*/}" --query digest --output tsv --only-show-errors) || return
             if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-              echo "::error::Could not resolve $repository:latest in $ACR_NAME."
+              echo "::error::Could not resolve the $app image digest in $ACR_NAME." >&2
+              return 1
+            fi
+            printf '%s@%s\n' "${image%:*}" "$digest"
+          }
+          if [[ "$GITHUB_REF" == refs/heads/main && "$GITHUB_EVENT_NAME" != pull_request &&
+                ( -n "$FRONTEND_IMAGE" || -n "$BACKEND_IMAGE" ) ]]; then
+            if ! is_release_ref "$FRONTEND_IMAGE" frontend || ! is_release_ref "$BACKEND_IMAGE" backend; then
+              echo '::error::Set both FRONTEND_IMAGE and BACKEND_IMAGE to full ACR commit-SHA tags or digest references, or unset both for a dev-only deployment.'
               exit 1
             fi
-            image="$ACR_LOGIN_SERVER/$repository@$digest"
-            echo "TF_VAR_${app}_image=$image" >> "$GITHUB_ENV"
-            echo "- $app: \`$image\`" >> "$GITHUB_STEP_SUMMARY"
-          done
+            eligible=true
+          else
+            FRONTEND_IMAGE="$registry/ctrl-alt-elite-frontend:latest"
+            BACKEND_IMAGE="$registry/ctrl-alt-elite-backend:latest"
+            eligible=false
+            echo '::notice::Using the latest images for dev only. No release manifest will be produced.'
+          fi
+          frontend=$(resolve_image frontend "$FRONTEND_IMAGE")
+          backend=$(resolve_image backend "$BACKEND_IMAGE")
+          if [[ "$eligible" == true ]]; then
+            {
+              printf 'eligible=true\n'
+              if [[ "$FRONTEND_IMAGE" != *@* ]]; then
+                printf 'frontend_commit=%s\n' "${FRONTEND_IMAGE##*:}"
+              fi
+              if [[ "$BACKEND_IMAGE" != *@* ]]; then
+                printf 'backend_commit=%s\n' "${BACKEND_IMAGE##*:}"
+              fi
+            } >> "$GITHUB_OUTPUT"
+          fi
+          printf 'TF_VAR_frontend_image=%s\nTF_VAR_backend_image=%s\n' "$frontend" "$backend" >> "$GITHUB_ENV"
+          printf -- '- Frontend: `%s`\n- Backend: `%s`\n' "$frontend" "$backend" >> "$GITHUB_STEP_SUMMARY"
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.17.1
       - name: Initialise Terraform
         run: terraform init -input=false -lockfile=readonly -backend-config="use_cli=false" -backend-config="use_oidc=true"
-      - name: Check whether both dev images can be promoted
-        id: release_images
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        shell: bash
-        run: |
-          is_release_ref() {
-            local image=$1 repository="${TF_VAR_acr_login_server:?}/ctrl-alt-elite-$2"
-            [[ "$image" == "$repository"* && "${image#"$repository"}" =~ ^(:[0-9a-f]{40}|@sha256:[0-9a-f]{64})$ ]]
-          }
-          if ! is_release_ref "$TF_VAR_frontend_image" frontend ||
-             ! is_release_ref "$TF_VAR_backend_image" backend; then
-            echo '::notice::Dev will deploy as configured. To record a release, set both image variables to ACR commit-SHA tags or digest references.'
-            exit 0
-          fi
-          printf 'eligible=true\n' >> "$GITHUB_OUTPUT"
-      - name: Sign in to Azure for release checks
-        if: steps.release_images.outputs.eligible == 'true'
-        uses: azure/login@v2
-        with:
-          client-id: ${{ env.ARM_CLIENT_ID }}
-          tenant-id: ${{ env.ARM_TENANT_ID }}
-          subscription-id: ${{ env.ARM_SUBSCRIPTION_ID }}
-      - name: Pin the dev release images
-        id: pin_images
-        if: steps.release_images.outputs.eligible == 'true'
-        shell: bash
-        env:
-          ACR_NAME: ${{ vars.ACR_CTRL }}
-        run: |
-          pin_image() {
-            local image=$1 digest
-            if [[ "$image" == *@sha256:* ]]; then
-              printf '%s\n' "$image"
-              return
-            fi
-            digest=$(az acr repository show --name "${ACR_NAME:?}" --image "${image#*/}" \
-              --query digest --output tsv --only-show-errors) || return
-            if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-              printf 'ACR did not return a digest for %s.\n' "$image" >&2
-              return 1
-            fi
-            printf '%s@%s\n' "${image%:*}" "$digest"
-          }
-          frontend=$(pin_image "$TF_VAR_frontend_image")
-          backend=$(pin_image "$TF_VAR_backend_image")
-          {
-            if [[ "$TF_VAR_frontend_image" != *@* ]]; then
-              printf 'frontend_commit=%s\n' "${TF_VAR_frontend_image##*:}"
-            fi
-            if [[ "$TF_VAR_backend_image" != *@* ]]; then
-              printf 'backend_commit=%s\n' "${TF_VAR_backend_image##*:}"
-            fi
-          } >> "$GITHUB_OUTPUT"
-          printf 'TF_VAR_frontend_image=%s\nTF_VAR_backend_image=%s\n' "$frontend" "$backend" >> "$GITHUB_ENV"
       - name: Terraform plan dev
         run: terraform plan -input=false -lock-timeout=5m -var-file=dev.tfvars -out="$RUNNER_TEMP/dev.tfplan"
       - name: Verify commit is still main
@@ -182,8 +165,8 @@ jobs:
         if: steps.release_images.outputs.eligible == 'true'
         shell: bash
         env:
-          FRONTEND_COMMIT: ${{ steps.pin_images.outputs.frontend_commit }}
-          BACKEND_COMMIT: ${{ steps.pin_images.outputs.backend_commit }}
+          FRONTEND_COMMIT: ${{ steps.release_images.outputs.frontend_commit }}
+          BACKEND_COMMIT: ${{ steps.release_images.outputs.backend_commit }}
         run: |
           smoke=$(FRONTEND_IMAGE="$TF_VAR_frontend_image" BACKEND_IMAGE="$TF_VAR_backend_image" \
             bash ../scripts/check-release.sh rg-ctrl-alt-elite-tf-dev \

@@ -46,7 +46,7 @@ each replica has its own separate database. Do not use real or sensitive data.
 The seed includes a demo customer with a known password; use this only in an
 appropriately restricted test environment, as both dev app ingresses are public.
 
-The **Terraform dev** CI job deploys whatever the `latest` tag of
+By default, the **Terraform dev** CI job deploys whatever the `latest` tag of
 `ctrl-alt-elite-backend` and `ctrl-alt-elite-frontend` points to in ACR,
 pinned by digest (the resolved references are shown in the job summary). On a
 push to `main` it waits for **Update latest image tag**, so a backend merge
@@ -112,8 +112,9 @@ commit-SHA tags to digests before deploying. It then verifies that those exact
 digests are serving dev and tests `/health` and `/api/products`. After the
 checks pass, the same run uploads `release-manifest.json` with the CI commit
 and run, both image digests, any supplied image commit SHAs, and the dev test
-results. A mutable tag such as `latest` still works for dev, but CI will not
-produce a promotable manifest for it.
+results. Leave both variables unset for the default dev-only rollout from
+`latest`; that run won't upload a release manifest. A partial pair or a
+mutable tag in either variable is rejected on `main`.
 
 **One-time setup:**
 
@@ -134,6 +135,10 @@ produce a promotable manifest for it.
   Azure Reader alone isn't enough. Only the deploy identity needs prod state
   write/lease access and permission to update the two apps and read their
   revisions. The workflow uses `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
+- **OIDC limitation:** Different client IDs do not isolate workflows that
+  share the default `main` subject. Any job on `main` with `id-token: write`
+  can request that subject, including dev CI. Workflow-level isolation
+  requires distinct federated subjects and is not configured here.
 - Generate a certificate and private key for saved plans in a secure local
   directory: `openssl req -x509 -newkey rsa:3072 -nodes -days 365 -subj
   /CN=prod-plan -keyout plan-key.pem -out plan-cert.pem`. Put the **public**
@@ -155,7 +160,9 @@ produce a promotable manifest for it.
    rebuilding either image or resolving `latest`. After the smoke tests
    pass, the run summary reports both live digests. If `main` has changed,
    Terraform says the plan is stale, or the one-day artifact has expired,
-   generate a new plan and apply that run instead.
+   dispatch a new plan and apply that run instead. Plan reruns cannot
+   replace the original artifact: Apply always uses attempt 1 of the
+   supplied run ID.
 
 An update that creates a new backend revision resets the disposable prod
 database, even when the PostgreSQL image stays the same.
