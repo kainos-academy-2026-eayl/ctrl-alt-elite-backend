@@ -20,11 +20,16 @@ export type PopularProduct = Prisma.ProductGetPayload<{
 
 export const IN_STOCK = { stock: { gt: 0 } } as const;
 
+/** Unpaid and cancelled orders are not sales, so they never count. */
+export const SOLD_ORDER = {
+  order_status: { notIn: ['AWAITING_PAYMENT', 'CANCELLED'] },
+} satisfies Prisma.orderWhereInput;
+
 export type PopularProductsDatabase = {
   order_products: {
     groupBy(args: {
       by: ['product_id'];
-      where?: { product: typeof IN_STOCK };
+      where: { order: typeof SOLD_ORDER; product?: typeof IN_STOCK };
       _sum: { amount: true };
       orderBy:
         | [{ _sum: { amount: 'desc' } }, { product_id: 'asc' }]

@@ -2,6 +2,8 @@ import 'dotenv/config';
 import { createApp } from './app';
 import { createDatabase } from './config/database_config';
 import { errorName, log } from './logger';
+import type { PaymentsConfig } from './service/order_service';
+import { createStripeGateway } from './service/payment_gateway';
 
 if (!process.env.PORT) {
   throw new Error('PORT environment variable is not set');
@@ -21,12 +23,39 @@ const database = createDatabase();
 if (!process.env.JWT_SECRET) {
   throw new Error('JWT_SECRET environment variable is not set');
 }
+
+// Card payments are optional: without a Stripe key, only credit is offered.
+let payments: PaymentsConfig | undefined;
+if (process.env.STRIPE_SECRET_KEY) {
+  if (!process.env.STOREFRONT_ORIGIN) {
+    throw new Error(
+      'STOREFRONT_ORIGIN environment variable is not set (needed for Stripe)',
+    );
+  }
+  if (!process.env.STRIPE_WEBHOOK_SECRET) {
+    log(
+      'warn',
+      'STRIPE_WEBHOOK_SECRET is not set; Stripe webhooks will be rejected',
+    );
+  }
+  payments = {
+    gateway: createStripeGateway(
+      process.env.STRIPE_SECRET_KEY,
+      process.env.STRIPE_WEBHOOK_SECRET,
+    ),
+    storefrontOrigin: new URL(process.env.STOREFRONT_ORIGIN).origin,
+  };
+}
+
 const app = createApp(
   database,
   process.env.FRONTEND_ORIGIN,
   process.env.JWT_SECRET,
   undefined,
-  { enableTestErrors: process.env.ENABLE_TEST_ERRORS === 'true' },
+  {
+    enableTestErrors: process.env.ENABLE_TEST_ERRORS === 'true',
+    ...(payments ? { payments } : {}),
+  },
 );
 await database.$connect();
 const server = app.listen(PORT, HOST, () => {

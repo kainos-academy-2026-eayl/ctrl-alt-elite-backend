@@ -1,4 +1,5 @@
 import {
+  AccountNotFoundError,
   InsufficientCreditError,
   InsufficientStockError,
   OrderProductNotFoundError,
@@ -9,8 +10,16 @@ import type {
   DeliveryOption,
   Order,
   OrderDatabase,
+  OrderPayment,
 } from '../models/order_model';
-import { accountSelect, orderSelect, toPence } from '../models/order_model';
+import {
+  AWAITING_PAYMENT,
+  accountSelect,
+  orderPaymentSelect,
+  orderSelect,
+  PAID_ORDER_STATUS,
+  toPence,
+} from '../models/order_model';
 
 export interface PlacedOrder {
   order: Order;
@@ -22,7 +31,8 @@ export function createOrderRepository(database: OrderDatabase) {
     /**
      * Places the whole order or nothing: if any product is missing or short of
      * stock, or the customer's credit cannot cover the total, the transaction
-     * rolls back every stock and credit change.
+     * rolls back every stock and credit change. Card orders reserve the stock
+     * and wait for payment instead of charging credit.
      */
     async create(
       customerId: string,
@@ -68,14 +78,24 @@ export function createOrderRepository(database: OrderDatabase) {
         }
 
         const totalPence = itemsTotalPence + delivery.pricePence;
-        const charged = await tx.user.updateMany({
-          where: { id: customerId, creditBalancePence: { gte: totalPence } },
-          data: { creditBalancePence: { decrement: totalPence } },
-        });
+        // Card orders are paid later through Stripe, so credit is untouched.
+        const isCard = input.paymentMethod === 'card';
+        const charged = isCard
+          ? { count: 1 }
+          : await tx.user.updateMany({
+              where: {
+                id: customerId,
+                creditBalancePence: { gte: totalPence },
+              },
+              data: { creditBalancePence: { decrement: totalPence } },
+            });
         const customer = await tx.user.findUnique({
           where: { id: customerId },
           select: { creditBalancePence: true },
         });
+        if (!customer && isCard) {
+          throw new AccountNotFoundError();
+        }
         if (charged.count !== 1 || !customer) {
           throw new InsufficientCreditError(
             customer?.creditBalancePence ?? 0,
@@ -87,7 +107,8 @@ export function createOrderRepository(database: OrderDatabase) {
           data: {
             customerId,
             order_total: totalPence / 100,
-            order_status: 'PENDING',
+            order_status: isCard ? AWAITING_PAYMENT : PAID_ORDER_STATUS,
+            payment_method: isCard ? 'CARD' : 'CREDIT',
             first_name: input.customer.firstName,
             last_name: input.customer.lastName,
             email: input.customer.email,
@@ -121,6 +142,95 @@ export function createOrderRepository(database: OrderDatabase) {
       return database.order.findFirst({
         where: { id: orderId, customerId },
         select: orderSelect,
+      });
+    },
+
+    findPaymentForCustomer(
+      orderId: string,
+      customerId: string,
+    ): Promise<OrderPayment | null> {
+      return database.order.findFirst({
+        where: { id: orderId, customerId },
+        select: orderPaymentSelect,
+      });
+    },
+
+    /** The customer's card orders that are still waiting for payment. */
+    findAwaitingPayment(customerId: string): Promise<OrderPayment[]> {
+      return database.order.findMany({
+        where: { customerId, order_status: AWAITING_PAYMENT },
+        select: orderPaymentSelect,
+      });
+    },
+
+    findPaymentBySession(sessionId: string): Promise<OrderPayment | null> {
+      return database.order.findUnique({
+        where: { stripe_checkout_session_id: sessionId },
+        select: orderPaymentSelect,
+      });
+    },
+
+    async attachCheckoutSession(
+      orderId: string,
+      sessionId: string,
+    ): Promise<void> {
+      await database.order.update({
+        where: { id: orderId },
+        data: { stripe_checkout_session_id: sessionId },
+      });
+    },
+
+    /**
+     * Moves an unpaid card order to the paid status. Returns false if it was
+     * already paid or cancelled, so repeated Stripe events change nothing.
+     */
+    async markPaid(sessionId: string): Promise<boolean> {
+      const result = await database.order.updateMany({
+        where: {
+          stripe_checkout_session_id: sessionId,
+          order_status: AWAITING_PAYMENT,
+        },
+        data: { order_status: PAID_ORDER_STATUS },
+      });
+      return result.count === 1;
+    },
+
+    /**
+     * Cancels an unpaid card order and puts its reserved stock back. Returns
+     * false, changing nothing, if the order is no longer awaiting payment.
+     */
+    async releaseUnpaid(
+      match: { orderId: string } | { sessionId: string },
+    ): Promise<boolean> {
+      const where =
+        'orderId' in match
+          ? { id: match.orderId }
+          : { stripe_checkout_session_id: match.sessionId };
+      return database.$transaction(async (tx) => {
+        const order = await tx.order.findFirst({
+          where: { ...where, order_status: AWAITING_PAYMENT },
+          select: {
+            id: true,
+            products: { select: { product_id: true, amount: true } },
+          },
+        });
+        if (!order) return false;
+        // The status guard makes sure only one caller restores the stock.
+        const cancelled = await tx.order.updateMany({
+          where: { id: order.id, order_status: AWAITING_PAYMENT },
+          data: { order_status: 'CANCELLED' },
+        });
+        if (cancelled.count !== 1) return false;
+        const lines = [...order.products].sort((a, b) =>
+          a.product_id.localeCompare(b.product_id),
+        );
+        for (const line of lines) {
+          await tx.product.update({
+            where: { id: line.product_id },
+            data: { stock: { increment: line.amount } },
+          });
+        }
+        return true;
       });
     },
 

@@ -13,13 +13,17 @@ import { ErrorHandler } from './middleware/error_handler_middleware';
 import { noStore } from './middleware/no_store';
 import { requestLogger } from './middleware/request_logger';
 import { BasketRepository } from './repo/basket_repository';
+import { createOrderRepository } from './repo/order_repository';
 import { createAdminOrderRouter } from './routes/admin_order_routes';
 import { createAdminProductRouter } from './routes/admin_product_routes';
 import { createAdminReportRouter } from './routes/admin_report_routes';
 import { createBasketRouter } from './routes/basketRouter';
 import { createCatalogRouter } from './routes/catalog_routes';
 import { createInventoryRouter } from './routes/inventory_routes';
-import { createOrderRouter } from './routes/order_routes';
+import {
+  createOrderRouter,
+  createStripeWebhookRouter,
+} from './routes/order_routes';
 import { createProfileRouter } from './routes/profile_routes';
 import {
   createAdminSupportTicketRouter,
@@ -44,6 +48,10 @@ import {
 } from './service/customer_service';
 import { authenticateUser } from './service/login_service';
 import {
+  createOrderService,
+  type PaymentsConfig,
+} from './service/order_service';
+import {
   registerUser,
   validateRegistration,
 } from './service/registration_service';
@@ -63,7 +71,11 @@ export function createApp(
   frontendOrigin: string,
   jwtSecret: string,
   services: AppServices = createServices(database),
-  options: { enableTestErrors?: boolean } = {},
+  options: {
+    enableTestErrors?: boolean;
+    /** Enables card payments through Stripe Checkout. */
+    payments?: PaymentsConfig;
+  } = {},
 ): Express {
   const {
     issueToken,
@@ -90,6 +102,16 @@ export function createApp(
     createAdminProductRouter(database),
   );
 
+  const orderService = createOrderService(
+    createOrderRepository(database),
+    options.payments,
+  );
+  app.use(
+    '/api/payments/stripe/webhook',
+    noStore,
+    createStripeWebhookRouter(orderService),
+  );
+
   app.use(express.json({ limit: '16kb' }));
 
   app.get('/health', (_req: Request, res: Response) => {
@@ -109,7 +131,7 @@ export function createApp(
     createProfileRouter(database, requireAuthenticatedUser),
   );
 
-  app.use('/api', createOrderRouter(database, requireUser));
+  app.use('/api', createOrderRouter(orderService, requireUser));
 
   app.use(
     '/api/support/tickets',

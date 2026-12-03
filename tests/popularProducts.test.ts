@@ -75,7 +75,10 @@ describe('popular products repository', () => {
     assert.deepEqual(groupBy.mock.calls[0]?.arguments, [
       {
         by: ['product_id'],
-        where: { product: { stock: { gt: 0 } } },
+        where: {
+          order: { order_status: { notIn: ['AWAITING_PAYMENT', 'CANCELLED'] } },
+          product: { stock: { gt: 0 } },
+        },
         _sum: { amount: true },
         orderBy: [{ _sum: { amount: 'desc' } }, { product_id: 'asc' }],
         take: 4,
