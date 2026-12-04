@@ -49,6 +49,7 @@ jobs:
       (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.update_latest.result == 'success') &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
+    environment: dev
     timeout-minutes: 15
     concurrency:
       group: terraform-dev-${{ github.ref }}
@@ -66,7 +67,6 @@ jobs:
       ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
       ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      
       TF_VAR_jwt_secret: ${{ secrets.JWT_SECRET }}
       TF_VAR_acr_login_server: ${{ vars.ACR_LOGIN_SERVER }}
       TF_VAR_frontend_origin: ${{ secrets.FRONTEND_ORIGIN }}
