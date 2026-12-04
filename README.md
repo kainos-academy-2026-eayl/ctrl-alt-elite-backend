@@ -33,6 +33,54 @@ remote-state container and permissions to manage its Azure resources; `AcrPush`
 alone is insufficient. Only main pushes apply, but trusted PR runs using this
 identity receive the same Azure permissions, so protect workflow changes.
 
+### Cleaning up unused ACR images
+
+[The ACR cleanup workflow](.github/workflows/acr-cleanup.yml) runs every night
+at 23:00 UTC. It examines the `ctrl-alt-elite-frontend` and
+`ctrl-alt-elite-backend` repositories and deletes only manifests that are
+older than 7 days and whose immutable digest is not referenced by a supported
+deployment.
+
+The workflow lists every Container App visible to the Azure identity, checks
+all active and inactive revisions, and combines the image references from both
+the current app templates and revision templates, including init containers.
+New deployments resolve mutable tags to immutable digests before Terraform, so
+the `FRONTEND_IMAGE` and `BACKEND_IMAGE` repository variables can remain unset.
+Container Apps do not record which digest an older mutable tag resolved to when
+a revision was created. Therefore, if cleanup finds a mutable Container App or
+retained-revision reference, it protects every manifest in that repository.
+Cleanup can continue for other repositories, but no destructive action is
+taken in the affected repository until the mutable revision is removed.
+
+The workflow also reads every retained OCI image index or Docker manifest list and
+recursively protects its child platform manifests, including children of
+indexes retained only because they are less than 7 days old. The run aborts
+before deleting anything if a required app is missing, a revision cannot be
+read, an index child cannot be read, or
+the protected digest set changes during the pre-delete recheck. Images
+belonging to other repositories in the same ACR are ignored by this cleanup.
+
+Manual runs default to dry-run mode and report each manifest's repository,
+digest, age, and keep/delete reason without changing ACR. Scheduled runs
+perform deletion automatically. The required app names are the dev and prod
+frontend/backend Container Apps; newly discovered Container Apps in the
+subscription are also inspected.
+
+The Azure identity configured by `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and
+`AZURE_SUBSCRIPTION_ID` needs:
+
+- read access to Container Apps and all their revisions in the subscription;
+- `AcrDelete` on the registry, in addition to its existing ACR read/push
+  permissions.
+
+Before relying on the schedule, run **Clean up unused ACR images** from the
+Actions tab with dry-run enabled and confirm that the current dev and prod
+frontend/backend digests are marked as protected. The process only protects
+deployments it can discover in the selected Azure subscription. ACR and
+Container Apps do not expose an atomic cross-resource lock, so the workflow
+uses a second inventory immediately before deletion to minimize, but not
+eliminate, the deployment-change race.
+
 ## Azure dev proof-of-concept database
 
 The backend Container App runs PostgreSQL 17 as a sidecar in the same replica.

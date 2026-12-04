@@ -1,0 +1,176 @@
+Container App or retained revision acraiacademy26.azurecr.io/ctrl-alt-elite-frontend:a0131c8da48e3d08fd2923304f4f662d3fd2ece0 uses a mutable tag. All manifests in ctrl-alt-elite-frontend will be protected until the mutable revision is removed.
+initial inspection: dry run; 51 delete candidates, 123 protected.
+KEEP ctrl-alt-elite-frontend@sha256:12fdf385885b8368fa5eb3417feeb9898acba3cbcdb10db53bd0f5aeceec8f8e (0.1 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:bd409c9b566216f9d5cb38d587c3874ad03e4cfe136f07f21ef262877473aca8 (0.1 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:55ab6b58ccecebf136c0fee1b50b25740115a3fcee0d315513e181bc2e4b9ee4 (0.1 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:2fe6b4aa66dd6fe59cb64a14b1ef1aef78fd4e09998dd9fc195f9e1b5473274d (0.1 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:fcd412396235f3a6093f0191b1ad42b34c98e29daee1ee9204d2761114ef0700 (0.1 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:493a8769fa277f6aebf585cf9cf6006200aba41fbfb880b14e141c2e5ed5055d (0.1 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:9640e152b223bb8e2d8d5ada97a65826b159a5bbdf38ea48d0115ca6fca758e2 (0.2 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:0dcb5ab93b28c2b8c8882f845894ee4603c72f939ebaf0006ca4e8d0f44588b6 (0.2 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:795bca7157666078d17d97dfc5f16eef332866ed0d663b497170fc7c3ddf8fa3 (0.2 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:2c8075f054f42c5c83cdddbdb866642a131288f516b03dd9714cecbeb69d1e30 (6.0 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:393d6117fc1d99284618b3cea96a0738f4edc6542d598e18bec0997c18a5bcf0 (6.0 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:24bcd024dd237bb560bea50000909c31d421e6c0381965a96e8af8f2c223c2bd (6.0 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:702807037866fe9240f328577b50f528e7b9df3708e62ad6d7359adffde6db85 (6.1 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:c90041e422b1ff790f23bdc5e98e45cca6bd28476cb3112ebd71197911b6cdb7 (6.1 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:43a817938f76dcd3ff6d30e4e4ef0ddacf291a87751eac8bbf327edab9ff03c2 (6.1 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:0706fe4fcbd27a6d86345627af9a0161921b1457df84fd1389abc9bff374c49e (13.1 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:812fc5d5621415e27d08247885c5e0c0da9db83c0d10793c282207f3e52a548b (13.1 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:2851d8d8cb1b80900e1d1ecb8d95cc50bc1d220a286751469eccefcf1bca5276 (13.1 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:6685220f62d9860ee2f45d399c2ccf3c57b313089c9ac385f38147094c88876e (13.2 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:22b336f53b3767168c31d1af89ad0b7739a7bd9abc3a3442693833ec19cb0967 (13.2 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:2c2393440ae77b70c08af85bfc521b0168fa339f6a91e1e43771aa7b20162a8f (13.2 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:a36f7a84dcc48fbe9d7a7010649bfb480a965949bc49ff0a70d8cd2a6d303543 (13.2 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:1bc5cf946d36f90b1fb12d316cf7eab97c71acd6959026a0562c4ff97e4482fa (13.2 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:6c7619133675e282a0d7c4658159df97a046b5dad6841674d9f936d61707abed (13.2 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:6936eca4da5087e0b32cc7c69863bf30e5bdb6a06417b223857c9a9800112c5f (16.2 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:b3e5f1fea274b0306c2ac5770f9bc2df3796c2e4f132229a1f7d9c21427ad9fd (16.2 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-frontend@sha256:c0f571a501841766fea82344d2e225378c2500109b82eceb06e8f91e8f981694 (16.2 days): repository blocked by a mutable Container App or revision reference
+KEEP ctrl-alt-elite-backend@sha256:01734fe83607b745bc8f10b48a519045e5a8264767eaa773f08ed274e8041d30 (0.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:e95cb878f723831871df0be0eba90db9cedbed776f389f8cf5c2bab075aae2c9 (0.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:bdd892a0993387eb5edcc169d107b4b2e6b6c0149892f5f895499360d2319e7b (0.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:65fc3d2bac84972291ab51e1cea828f3d99f82da90c1c0049c46e73d01e141be (0.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:6b004521668e1f5e8a8aa85854f9923247f6678a842bc5bf85f642a757aacaac (0.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:176746e4ba465de9eb5896da3085b42e282cb2c987460c60098c3e3a27639997 (0.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:1e0dd206556fa5e35ff64dddf255aa8bd3406d689757e97b177a1ac5683931a8 (0.1 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:ae9c58e6cd115d0795c6196197ce4e471f6f7a52fa642d63545d31f70c030dbb (0.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:713bb6ca7c80a3cc74e37d5e7c3ac1e9bcb5459389a8d1814520e7c8fc875f34 (0.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:ffbfdddc3660ac3651ae01ccb16f5a283f30dffb0182cc302686e463d759f01c (0.1 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:684ea22b9ef10df9ab0356998c12136c49908e73f5810d3c29984a0c17f87feb (0.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:696e2671e901a6253ff56ea6e454c88d7b10b84adba369e428c9a528c67e98c7 (0.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:ed3e9026d188ea552810dd3668fdfa4051b570715f2cf1e87ffe09a2909f8bb8 (0.2 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:5f9cd80c70114c6707d6645141d72c9e01d74e7ba1c52aa96a3ecbf9347d5e15 (0.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:9fa9dc3f8be53cb03bd89ccf3a31fbe4593dec7704db1002555c2b24225e843e (0.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:e5799f4731d0b6dd349488dd89aaca06306e0a6a01e7aaf7351b6d51e9d999cf (0.2 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:fcb0411bd07c4452e961a1fcbd2c332c34b9794e6f6529de13a40e5e4534c3d1 (0.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:de2165111beffeff3b9d259b80c12825c9a935280d81489a8ca527082233de5b (0.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:cce1a6c2f2e37af63b9a5a032907f292ca258f582d7e6f911ecae80143557522 (0.3 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:e951f343043ab0e63ce050ab54fe7b5331c2afd84d9352384bd30f95c6d5a30f (0.3 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:246ad464b31a9567eed7d186118134d7367a8763d9097983bec4b41286b88177 (0.3 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:95f398cadb7a9e35a45906962cb012ce2c39e0855d02405db97db456670b951b (1.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:b1282346319b5f0d2a939cf73150cffa8cabbe111a2951917bf31fbd36635797 (1.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:63d61359a5fa28e227a19796fac327cf04bafd4c524afaba41d5d3c92af28cdc (1.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:474248580e9a49af6b918816f216ca1dfbcf2b1ef99b9c82d646c70076fd0f87 (1.0 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:f834b3e573d241527c4f5c48bb0f8557df281853abff0c3cad8f3bb358595f05 (1.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:8e8904021c81e46668a5363563df70f32ca6bf6bcc8d3d6df1b9a9d9f9616142 (1.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:0990de9012cf73760500f80e819850513340f3dee243736002b28eb29647ccc1 (1.0 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:8326b3bdf276e920f6b3b2256214993f832bfe3428131e6fed16ec7e466bb9bc (1.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:154dce534c19495524fca1bb1fdb0c515b98e836ac994653519994e4deb9f892 (1.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:4ee3de85e7f2c7236ad383458b8391d973d142e56689d2573813fc54b57f09ce (1.0 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:450e6f3eeccae0dd0edabde9ab0fda827825f82ec9a6856367ec1f4c8ff3ed7e (1.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:17c52a5dd3385741ad45cf3a14f193cc626e0f040c0c7b2cedd08d87110660e8 (1.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:41817f5d9119543cfe31e24286e041cf2b2490bd0f23a1a9617a2b592d740854 (1.1 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:7eea881c0216434f855374f429fe60dd6bacc4e376ee142a9fd8cd4c29d0819f (1.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:d87fab1711ec9ead9380185f3eac2fb5a48efc3d6d58b1c5da2735fae6486d45 (1.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:0fe6cd7e850be6b9ff380b565aceb6ed0f555bbcc1ca93dbb6bd97059dcbe7cd (1.1 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:2d4d2b0bd80ccaf7a10afcf929367b3b90f5b5185fbbe6846eeb9b4cd6b95a70 (1.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:ef19595b976beb28b389a8366ab112ba2214629ec445660d0d31c37d49a3441d (1.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:4f00aa35b02d8e02d559d006342016434bb058e27d3145582d4f8d6a23f0b2df (1.1 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:2abcfb31854b28bebe9d4889727af641065125d504a8337e0df537766d7ab595 (1.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:2c9b5f95d0fa3602dd924a4cc38c85f0e5769e938a43e963655778cadba35d15 (1.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:c32155c422768688de1942f0bc3d3c2c47f180055efe42362ea9b965c397ca58 (1.2 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:b3a33139a71da84e16d51d858c43bffd8893b9b06af08949dc4fa049c996d22b (1.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:e1072f037c33244cc665caf23cac999b33cfbccd5ee5c3bbad6a938924260b8e (1.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:a8c8eb70028101dcb01ce2fd447f367bfdfac3256618136b7e69132d1c3651ea (1.2 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:0504f81124ea5603af40a55830f75d27bc98b80b51948b815c0b1fe751583f96 (1.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:486d4233ef3c66e388e1f50f90f81dec138778898d6d916f6cd18b28aec28998 (1.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:3977e802d06782a98f8ea6866c4a354e59165649b050d60ba80f1a2ab8d95699 (1.2 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:e22a7cf0737d9551713547e3bbb1eb7562aedde38616c5c9ca74ffe77a64772b (1.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:766de8fcb77c89162b14b3fdc3151293dde1b2f4d7ee0f84ab7db8395eebc36a (1.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:9607819a7226d916534275e5334ddc25fdbf2b02ba7174879e1f72f0f65c2324 (1.2 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:4a15fc43c2b2aa9ec1a3d1bf7341240f94bb020a5dca1a669df656486323924a (1.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:44ae99fdb94b5efeff378a1df5fd5a8a8bff935ff2bdd22e9e31709bd6ddc9db (1.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:e44587dceb76b2dba036328ed9ad0326037650f944ec0532c2b4c3dcbdb1c651 (2.0 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:2183fa16d65df7cbaeacc2b200c9c7c817a7509de23034bc9cd814edcc6f8c00 (2.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:682a8043f2877388c54c1a9e7aa20750ad502abc1ead453628d00ae9197ac391 (2.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:1db43ec399b3bba67ecc485b40ad19015426b02f1c3572c42991a27583d44eda (2.0 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:951f058d7f15beb0663853e8ab858505034262e6e3f8df011dc34f1fb0fcaee8 (2.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:91f786278b135c903d0f510d08fd595bec3e1ce4d286d52214479b58a637f5a3 (2.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:074eae03c0cf14282ac96e451a929120d7ba8dbc9c5d85ec4ced39ba5c288872 (2.1 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:4e919c129bc555c15282a95ac0613c87607debb7ea114da874e4e6beaeaa8f7b (2.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:7914fcd5fcc1b85fb37fd7adebacb54626b57bad2c7c7b00092b8b8a0351aff7 (2.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:4c46dc900a740517b282f461bf6c2c5d6dcdb0a3caa9bf901e95ad7dab85295b (2.2 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:d97f7be7f5fc4d41c255ccacd87c2b9116296e44ba2fdc0384f8e4bc2debe329 (2.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:0e50858116cc3bb87db10a33c2c60e34441abb88bdffe3194269db80b526155d (2.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:6012f502e9f6efd9fb5ac5a79551c049233d43ef0fffd02d8ec4b13895c30613 (2.2 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:a91ec934c279b9a78811684271da157f1b6fb639e5a788b2177a2188d7ffb08d (2.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:c50681dca234151017a973e40f646b03654cd3ccc17b75aeead156b941cd1210 (2.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:f1d0fa46327fef0e9c82384d9627beaf1959ebb8eb89495791be9799b6d8b2ab (6.1 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:9d817ea069c22e6277e77b5298cd1e21e161018acd73bd4ab804449f333f0d25 (6.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:b247da2b8b9a213bc7340b1954fdba14e1b121e877bf85b46d69200debc08acc (6.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:e18a5c389bf816275dbafd31114b001085fe6165e64674144ff7ac49d62ba414 (6.1 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:dcc78dc489be05c6c35013288d703776a4a31835598ffb2e65af2243bb745566 (6.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:d3fcf1cda4b987a635fb2af9c21a1a8c51955efbc44716d9627f7d92045076bb (6.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:da0639fc189a8399a7324a62a7062503dad74b9647edace52bb7394ee6585373 (6.1 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:7f90f125ac6b4ef792748face8e24a6917f5708c7513477cd9a01f6155c2db20 (6.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:2c772bf73d4ea103a76f92c73d02d1236223a96ed7a4bd9d29df8e2547d1e6d5 (6.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:0471d3397af34e3f9bc3bdb9a4a4c45804e9fe90adc92f792a1e7aef132bdb1b (6.1 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:6cd09d8416de027df18f4dd53e0edf739ad82f6418ede90ba77ca2f4fceb3b22 (6.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:bc121303eb1bb54187dd6200aabfaec1275230fe7fecda6928af99f7582587f4 (6.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:8f65e02985d7c242c5edbd32fb8cb73f6e6703e9e46af83e2a1e81d1858b5c07 (6.1 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:9f4420d70e00bc6c80777269864348bcd0bfb7eb1e6a128a9f3e25c8d372f2fe (6.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:fb5bee0a5ffc2af88a4ebcc73014fa08bf2556d9923d4d4f3f853798a5b041d1 (6.1 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:4209a0a985eafc44a142f05b55c4b1bc78e5fb5337dfd1e79edb848366b31f25 (6.2 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:26c2b279c6fe42a0385e5dad3aa07d5890fbd488848e420275d45cd373312df8 (6.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:a5854fd34a28b284f823be6846f40deda384c3b27c17b87f8e741546acc8575a (6.2 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:b22ba7499d4df5824c08c09cbe1bf455efe623c6cac4bc34344b3ea875a80d63 (7.0 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:53a4b1bc94731d9604cb6e296c65a8f5e30f6dc5f2d2f1dd9269ae95df64f1d5 (7.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:bfac1380a9fb19c52cd75463a021791de2ea66299c10c169203270ca6026a961 (7.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:14582d5f6f8dfee94debdc057f3f716854a1e18fefc386b62579900ce11dbf12 (7.0 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:2529b0a537e2668b53d55bc7f99d97b2467c7a82a9ee50af1512699256ecd217 (7.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:8b391a5eeb4b3b5bfa962d42753d0e1c807d558ba22f01d19c794e3d2bcc666a (7.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:1db2b33f09569dff8eac7783b989d83c3e5284835d82fcb169a7a415d10068a5 (7.0 days): not older than 7 days
+KEEP ctrl-alt-elite-backend@sha256:a74e4217fac9eed4e2004a97c6a15f38f582c3777862fda76abf1194af045371 (7.0 days): referenced by a deployment or required by a retained image index
+KEEP ctrl-alt-elite-backend@sha256:b0c69345a03578e31730d629bc50883f7a6d5e553e671ea734a5fb138222bf52 (7.0 days): referenced by a deployment or required by a retained image index
+DELETE ctrl-alt-elite-backend@sha256:26b3cee9117e399c8758a892c8fe11d2e5b38529c149870cf521ec03e22118a7 (8.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:d4979d2dea91e36fbda50f5ab1e27d75575f333d18d513de295c27821603cf62 (8.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:23f97184842f921675e1a2d568185f1874372e50ce3a2e2bb7f2fac54c836811 (8.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:dc8a612fe6438c768b5fae904aecd79b2f5c696dfcd1632f2809725308cb34d8 (8.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:3a40847908a2448fafdeacfda9f1b1cb301c588f67313d759e5fe98b0cdc2dbe (8.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:8a7f1e035b2a2994b2037839962673f927340e914571bcd81e74c9b37bc4d7ce (8.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:2e0a4bd9c75f3b890cc2ab01e32fea0d33569f66119e9ac75abe8688938bed1a (9.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:870ebb7d773759abc0819b02ee259ac5ae6e2d18a6984328dab7279604a84d59 (9.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:b0004bf1f0327321997d96ee9404488abb3b220303541e415959c95d7d075a32 (9.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:0816b30839de701330aca02f92218a009d271b8bddca5406c4fa25cec88455de (9.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:44af74d95a336c036f6a79e041b040cfb743fce3dffe2f7cf6563c806383f1ef (9.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:6cc6414221876eca5e93ccb8a164e4c1d460ac67b2cd95905a2cb7b8b7e317e6 (9.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:a5b0868058df2ebd5010ab859c0943c90ae8e30a07428adf7e393e509f252d4f (9.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:8976175e99fbc83ebedfe902137f3d40b95d0637e5cb801cdd0b6b4752801652 (9.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:8d8535bec15372e469bad948f8c1475c4e8c6a3f2c4af94c39300769e83c1f2a (9.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:460420ec0e4379ff85ce06d03bba2a08046c2471aa0ed200bc853853328ff4f9 (9.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:14acc225cd2da9e413a92988b08d12c2bf49fff79c03b5c1e6cfd8998b63d65e (9.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:038204994cbb2e31790ff434fe1630dca0050282d7faf88955c6589a08e2c69f (9.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:2966fe439c55e63d641f568a834672828ab9221da44afc84aa1c6b1caddef840 (13.1 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:84961ee244c382049ea2bdda89165ee1e4d53009e13fe4c70463c3fcd03730fc (13.1 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:082ee969e1940778c03e89484826702de6ce60c4a9a88bd19a1ae6e4edda2d24 (13.1 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:ba5a4f8891887fbd3db855f7e5f43147beacc34d68ab7285a2e34538b64415d2 (13.1 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:bf0612e7ddcbafc3ab261994910a85ac1d6c9683ef513e3af402f74897ff2fbe (13.1 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:5e0a6d2c3c27442e3b0ae22be192a1c525ed2b5553b6a1a8c11d1df06ef1c3e0 (13.1 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:2b81abc01af41513ea8a63ad02f1dc326094764421773811072c29dfce086873 (13.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:9a528f7072ef3e1694bfa0db72f92823d064d9770ac419ca94090774ed1dbcf9 (13.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:c1369bc4d3bcd063013548d0e9464cf6190d82f3cd637e5e92b5a5855cffac5f (13.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:537bdc1b9257a75bcdce0124063d72bbae08bc8858e56cd585b9fc623e77b5e9 (13.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:e1f8cda2d95a7c063b2db39e9c92b2315095b55675aff387f4f3839d4ab1162a (13.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:069b2d4f6c0047c17dd72d3223a042fe635eb66483a45f701e0d9d108da13af4 (13.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:67e5fe28711db9260604a299b7759b1fdc699dffa8989178c57154cb66747153 (14.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:de68ef4f637986f5a399e7c0df0aa038b6e21fe5dbb78d214d47c276167c937a (14.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:16532008cc281fb8526be2b07435cdaf844ca827acf8862719622b849141f5e4 (14.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:5069a3f17a6fba4c43886f78e448f085050fff5adf4d09a31543b19168734cb2 (14.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:ac787cf77d2d4446000bbc895c1eb96528ebb6cef2d6e9f9efd282f7239de286 (14.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:96558ffee67785cf58b1fe82ee3d7cd746c13711e6519daf775991958f8b0a44 (14.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:6b1c716e296c624def3c8f09c52a9390fa000328b62fb9d04f80394a92219f97 (14.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:4507231cdcd1d384bfa7f6d974830535096ba8fc94769ada4b280a128d6349e1 (14.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:ce7350efa42ef28d3018d759e20d520411d1d2e594d2bb605803e5e0c510e1bc (14.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:cab1310c3f5b2bc2a21e1fb5ff729f663a80050e828d1d5a456a4def80294de4 (14.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:6f67dbb8a75aa7589df64c8f6be427a9bb5e8ec8188e2c560be7a691ada62a1b (14.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:b6aaaba44ed4f0bb09f14d75b81798a37bd3142ab66ace090826ffdaefd92716 (14.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:9f0170365771ff9927aa267b5dfeb207f0e4617f02f5fa072ce291b30123f98d (15.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:b8d6b40980fb92cccbd610621f51f42a4168d46843632763af8a50aa51e49d17 (15.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:99215f3d9bc8b065294981f43ff2563001b3e2d2da1669789688439656db02ab (15.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:f0c15be6531330e1b836b3ac973769c52b670b108d535dcba379d8c484d32059 (15.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:0d51dafa3f848d5c283e97784502f5dd1c13ee791693b27033fd49d7ba9819f8 (15.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:54aa04faa07fe698bc6451cd7537f21f05a12bf653bdc96a6a07bc757cdfe68b (15.0 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:2e6fb24b7a48bed1cf4da0cc37f34200250584b9f144d7f92d186ae539c0b0e5 (16.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:913d9198f4a2ee76ef6e82fc712c403e09863be2eaef061c255cacfec21597fa (16.2 days): older than 7 days and unreferenced
+DELETE ctrl-alt-elite-backend@sha256:030e7583065df054399d4530eedd93f2b86cf71da25dfd488c8eab371deb4fbb (16.2 days): older than 7 days and unreferenced
