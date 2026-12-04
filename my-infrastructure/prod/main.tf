@@ -25,6 +25,9 @@ resource "azurerm_container_app_environment" "prod" {
   location            = module.resource_group.resource_group_location
   tags                = local.common_tags
 
+  logs_destination           = "log-analytics"
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.this.id
+
   workload_profile {
     name                  = "Consumption"
     workload_profile_type = "Consumption"
@@ -48,4 +51,13 @@ resource "azurerm_key_vault" "this" {
   purge_protection_enabled   = true
   sku_name                   = "standard"
   tags                       = local.common_tags
+}
+
+resource "azurerm_log_analytics_workspace" "this" {
+  name                = "log-ctrl-alt-elite-${var.environment}"
+  location            = module.resource_group.resource_group_location
+  resource_group_name = module.resource_group.resource_group_name
+  sku                 = "PerGB2018"
+  retention_in_days   = 30
+  tags                = local.common_tags
 }

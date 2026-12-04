@@ -42,3 +42,9 @@ output "key_vault_uri" {
   description = "URI of the prod Key Vault"
   value       = azurerm_key_vault.this.vault_uri
 }
+
+output "log_analytics_workspace_id" {
+  description = "Resource ID of the prod Log Analytics workspace (select this as the Grafana logs data source)"
+  value       = azurerm_log_analytics_workspace.this.id
+}
+
