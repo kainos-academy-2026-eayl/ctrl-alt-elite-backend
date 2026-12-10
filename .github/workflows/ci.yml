@@ -47,7 +47,7 @@ jobs:
       !cancelled() &&
       needs.test.result == 'success' &&
       (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.update_latest.result == 'success') &&
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'))
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     concurrency:
@@ -173,7 +173,6 @@ jobs:
           github.event_name == 'pull_request' &&
           github.event.action == 'labeled' &&
           github.event.label.name == 'publish-image' &&
-          github.event.pull_request.user.login != 'dependabot[bot]' &&
           github.event.pull_request.head.repo.full_name == github.repository
         run: |
           docker save --output "$RUNNER_TEMP/pr-image.tar" \
@@ -323,7 +322,6 @@ jobs:
       github.event_name == 'pull_request' &&
       github.event.action == 'labeled' &&
       github.event.label.name == 'publish-image' &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10

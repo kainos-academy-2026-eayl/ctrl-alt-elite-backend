@@ -1,18 +1,6 @@
 # ctrl-alt-elite-backend
 Ctrl Alt Elite Backend
 
-## Dependency updates
-
-[Dependabot](.github/dependabot.yml) checks weekly for updates to npm
-dependencies, GitHub Actions, the root Dockerfile and the dev and prod
-Terraform configurations. Related Prisma npm packages are grouped in one PR.
-
-Dependabot PRs run the normal test, build and image scan jobs, but skip the
-Azure-dependent Terraform plan and preview-image publishing jobs because
-Dependabot workflows do not receive ordinary Actions secrets. Review
-Terraform changes with a plan using trusted credentials before merging;
-prod Terraform changes require a separate prod plan.
-
 ## CI image publishing
 
 [The CI workflow](.github/workflows/ci.yml) runs checks and builds the Docker
