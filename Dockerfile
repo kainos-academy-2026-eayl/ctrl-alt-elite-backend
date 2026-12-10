@@ -4,7 +4,7 @@
 # Installs system packages and, if provided, trusts the company CA certificate
 # so npm install and Prisma downloads work behind the corporate proxy.
 # =============================================================================
-FROM node:22-bookworm-slim AS base
+FROM node:25-bookworm-slim AS base
 
 WORKDIR /app
 
@@ -58,7 +58,7 @@ CMD ["npm", "run", "db:deploy"]
 # Small Alpine image shared by the production stages. Sets production mode,
 # port 3001, and trusts the company CA certificate (if provided).
 # =============================================================================
-FROM node:22-alpine AS runtime-base
+FROM node:25-alpine AS runtime-base
 
 WORKDIR /app
 
