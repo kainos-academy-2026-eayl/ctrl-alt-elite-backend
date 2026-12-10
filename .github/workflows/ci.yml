@@ -41,6 +41,7 @@ jobs:
 
   terraform:
     name: Terraform dev
+    runs-on: ubuntu-latest
     # On main, waits for this commit's image to become latest so it gets deployed.
     needs: [test, update_latest]
     if: >-
