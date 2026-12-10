@@ -227,34 +227,36 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  scout:
-    name: Docker Scout vulnerability scan
+  trivy:
+    name: Trivy vulnerability scan
     needs: test
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Check out code
         uses: actions/checkout@v4
       - name: Build image
         run: docker build -t ctrl-alt-elite-backend:${{ github.sha }} .
-      # Uses the CLI image instead of docker/scout-action, whose anonymous
-      # binary download from GitHub hits rate limits and fails with HTTP 403.
-      - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+      # Pinned to the v0.36.0 commit SHA: trivy-action tags were hijacked in
+      # the March 2026 supply-chain attack, so tags alone are not trusted.
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Scan image with Docker Scout
-        env:
-          DOCKER_SCOUT_HUB_USER: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKER_SCOUT_HUB_PASSWORD: ${{ secrets.DOCKERHUB_TOKEN }}
+          image-ref: ctrl-alt-elite-backend:${{ github.sha }}
+          format: table
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '0'
+          output: trivy-report.txt
+      - name: Add Trivy report to job summary
+        if: always()
         run: |
-          docker run --rm --user root \
-            --volume /var/run/docker.sock:/var/run/docker.sock \
-            --env DOCKER_SCOUT_HUB_USER \
-            --env DOCKER_SCOUT_HUB_PASSWORD \
-            docker/scout-cli:1 cves --format markdown \
-            "local://ctrl-alt-elite-backend:${GITHUB_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo '## Trivy vulnerability scan'
+            echo '```'
+            cat trivy-report.txt 2>/dev/null || echo 'No report produced.'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   push:
     name: Publish image to ACR
@@ -380,7 +382,7 @@ jobs:
   timing-report:
     name: Timing report
     if: always()
-    needs: [test, build, release, scout, push, update_latest, publish_pr]
+    needs: [test, build, release, trivy, push, update_latest, publish_pr]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
