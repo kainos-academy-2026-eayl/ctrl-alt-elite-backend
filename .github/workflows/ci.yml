@@ -47,8 +47,8 @@ jobs:
       !cancelled() &&
       needs.test.result == 'success' &&
       (github.event_name != 'push' || github.ref != 'refs/heads/main' || needs.update_latest.result == 'success') &&
-      (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'))
-    runs-on: ubuntu-latest
+       (github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]'))
+
     timeout-minutes: 15
     concurrency:
       group: terraform-dev-${{ github.ref }}
