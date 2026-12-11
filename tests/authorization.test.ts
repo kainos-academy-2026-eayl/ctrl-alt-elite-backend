@@ -205,3 +205,76 @@ test('requireAdmin propagates database failures to the caller', async () => {
     (error: unknown) => error === failure,
   );
 });
+
+test('Entra enforcement rejects password-only staff tokens and revoked or different links', async (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const tenantId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  const state: {
+    role: string;
+    identity: { id: string; tenantId: string } | null;
+  } = { role: 'ADMIN', identity: { id: 'identity-1', tenantId } };
+  const database = {
+    user: {
+      findUnique: async () => ({
+        role: state.role,
+        entraIdentity: state.identity,
+      }),
+    },
+  } as unknown as PrismaClient;
+  const { issueToken, requireAuthenticatedUser } = createAuthorization(
+    database,
+    secret,
+    {
+      staffEntraTenantId: tenantId,
+    },
+  );
+  const local = await issueToken('user-1');
+  for (const role of ['ADMIN', 'CUSTOMER_SERVICE', 'INVENTORY_MANAGEMENT']) {
+    state.role = role;
+    assert.equal(
+      (
+        await invoke(requireAuthenticatedUser, `Bearer ${local}`)
+      ).next.mock.callCount(),
+      0,
+    );
+  }
+  state.role = 'CUSTOMER';
+  assert.equal(
+    (
+      await invoke(requireAuthenticatedUser, `Bearer ${local}`)
+    ).next.mock.callCount(),
+    1,
+  );
+  state.role = 'ADMIN';
+  const linked = await issueToken('user-1', 'identity-1');
+  assert.equal(
+    (
+      await invoke(requireAuthenticatedUser, `Bearer ${linked}`)
+    ).next.mock.callCount(),
+    1,
+  );
+  state.identity = null;
+  assert.equal(
+    (
+      await invoke(requireAuthenticatedUser, `Bearer ${linked}`)
+    ).next.mock.callCount(),
+    0,
+  );
+  state.identity = { id: 'identity-2', tenantId };
+  assert.equal(
+    (
+      await invoke(requireAuthenticatedUser, `Bearer ${linked}`)
+    ).next.mock.callCount(),
+    0,
+  );
+  state.identity = {
+    id: 'identity-1',
+    tenantId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+  };
+  assert.equal(
+    (
+      await invoke(requireAuthenticatedUser, `Bearer ${linked}`)
+    ).next.mock.callCount(),
+    0,
+  );
+});

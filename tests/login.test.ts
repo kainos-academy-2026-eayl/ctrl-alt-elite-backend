@@ -123,6 +123,40 @@ test('propagates database failures', async () => {
   await assert.rejects(authenticateUser(database, credentials), failure);
 });
 
+test('Entra mode disables staff password login while preserving customer login', async () => {
+  for (const role of [
+    'ADMIN',
+    'CUSTOMER_SERVICE',
+    'INVENTORY_MANAGEMENT',
+    'CUSTOMER',
+  ]) {
+    const database = databaseReturning({
+      id: 'user-1',
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'admin@company.com',
+      passwordHash,
+      role,
+    });
+    const app = createApp(
+      database,
+      'http://localhost:3000',
+      'test-only-secret-with-at-least-32-bytes',
+      undefined,
+      {
+        staffEntra: {
+          tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          clientId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        },
+      },
+    );
+    const response = await request(app)
+      .post('/api/auth/login')
+      .send(credentials);
+    assert.equal(response.status, role === 'CUSTOMER' ? 200 : 401);
+  }
+});
+
 test('login route logs success and failure events without personal data', async (context) => {
   const logged: string[] = [];
   context.mock.method(console, 'log', (line: string) => logged.push(line));
