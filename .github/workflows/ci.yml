@@ -63,6 +63,12 @@ jobs:
         run: >-
           checkov -d my-infrastructure --skip-path '/my-infrastructure/prod/'
           --framework terraform --compact --skip-download --skip-results-upload --soft-fail
+          -o cli -o sarif --output-file-path console,checkov.sarif
+      - name: Upload Checkov SARIF
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: checkov.sarif
+          category: checkov-terraform-dev
 
   terraform:
     name: Terraform dev
@@ -279,22 +285,37 @@ jobs:
       # the March 2026 supply-chain attack, so tags alone are not trusted.
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
         with:
+          version: v0.77.0
           image-ref: ctrl-alt-elite-backend:${{ github.sha }}
-          format: table
+          scanners: vuln
+          format: json
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '0'
-          output: trivy-report.txt
+          output: trivy-report.json
       - name: Add Trivy report to job summary
         if: always()
         run: |
           {
             echo '## Trivy vulnerability scan'
             echo '```'
-            cat trivy-report.txt 2>/dev/null || echo 'No report produced.'
+            if [ -f trivy-report.json ]; then
+              trivy convert --scanners vuln --format table trivy-report.json
+            else
+              echo 'No report produced.'
+            fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Convert Trivy vulnerabilities to SARIF
+        run: trivy convert --format sarif --output trivy.sarif trivy-report.json
+      - name: Upload Trivy SARIF
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-backend-image
 
   push:
     name: Publish image to ACR
