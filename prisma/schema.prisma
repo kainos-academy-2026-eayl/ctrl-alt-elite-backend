@@ -50,6 +50,36 @@ model User {
   orders       order[]
   supportTickets SupportTicket[]
   ticketMessages TicketMessage[]
+  entraIdentity StaffEntraIdentity?
+}
+
+model StaffEntraIdentity {
+  id       String @id @default(uuid())
+  userId   String @unique
+  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tenantId String @db.Uuid
+  objectId String @db.Uuid
+
+  @@unique([tenantId, objectId])
+}
+
+model EntraUsedToken {
+  tokenHash String   @id @db.VarChar(64)
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model StaffEntraLinkAudit {
+  id        String   @id @default(uuid())
+  userId    String
+  tenantId  String   @db.Uuid
+  objectId  String   @db.Uuid
+  action    String   @db.VarChar(16)
+  reference String   @db.VarChar(200)
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
 }
 
 model SupportTicket {
