@@ -39,6 +39,24 @@ jobs:
       - name: Display message
         run: echo "schweet"
 
+  checkov:
+    name: Checkov
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Checkov
+        run: python -m pip install checkov==3.4.14
+      - name: Scan dev Terraform
+        run: >-
+          checkov -d my-infrastructure --skip-path '/my-infrastructure/prod/'
+          --framework terraform --compact --skip-download --skip-results-upload --soft-fail
+
   terraform:
     name: Terraform dev
     runs-on: ubuntu-latest
