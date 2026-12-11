@@ -39,6 +39,36 @@ jobs:
       - name: Display message
         run: echo "schweet"
 
+  checkov:
+    name: Checkov IaC scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Checkov
+        run: python -m pip install checkov==3.4.14
+      - name: Scan dev Terraform
+        run: >-
+          checkov -d my-infrastructure --skip-path '/my-infrastructure/prod/'
+          --framework terraform --compact --skip-download --skip-results-upload --soft-fail
+          -o cli -o sarif --output-file-path console,checkov.sarif
+      - name: Upload Checkov SARIF
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: checkov.sarif
+          category: checkov-terraform-dev
+
   terraform:
     name: Terraform dev
     runs-on: ubuntu-latest
@@ -163,6 +193,10 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
     steps:
       - name: Check out PR head
         uses: actions/checkout@v4
@@ -175,9 +209,29 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          docker run --rm -v "$PWD:/repo" \
+          mkdir "$RUNNER_TEMP/gitleaks"
+          docker run --rm -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/gitleaks:/reports" \
             ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-             git /repo --redact --log-opts="--diff-merges=first-parent $BASE_SHA..$HEAD_SHA"
+             git /repo --redact=100 --exit-code 0 --log-opts="--diff-merges=first-parent $BASE_SHA..$HEAD_SHA" \
+             --report-format sarif --report-path /reports/raw.sarif
+      - name: Prepare redacted Gitleaks SARIF
+        run: |
+          report="$RUNNER_TEMP/gitleaks/raw.sarif"
+          if [ ! -s "$report" ]; then
+            echo "::error::Gitleaks did not produce a SARIF report."
+            exit 1
+          fi
+          # Commit messages and snippets can carry secret text outside the redacted match.
+          jq 'del(.runs[].results[].partialFingerprints.commitMessage,
+                  .runs[].results[].locations[].physicalLocation.region.snippet)' \
+            "$report" > "$RUNNER_TEMP/gitleaks.sarif"
+      - name: Upload Gitleaks SARIF
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: ${{ runner.temp }}/gitleaks.sarif
+          category: gitleaks-pr
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          sha: ${{ github.event.pull_request.head.sha }}
 
   build:
     name: Build container image
@@ -233,31 +287,52 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
     steps:
       - name: Check out code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Build image
         run: docker build -t ctrl-alt-elite-backend:${{ github.sha }} .
       # Pinned to the v0.36.0 commit SHA: trivy-action tags were hijacked in
       # the March 2026 supply-chain attack, so tags alone are not trusted.
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IMAGE_SRC: docker
         with:
+          version: v0.77.0
           image-ref: ctrl-alt-elite-backend:${{ github.sha }}
-          format: table
+          scanners: vuln
+          format: json
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '0'
-          output: trivy-report.txt
+          output: trivy-report.json
       - name: Add Trivy report to job summary
         if: always()
         run: |
           {
             echo '## Trivy vulnerability scan'
             echo '```'
-            cat trivy-report.txt 2>/dev/null || echo 'No report produced.'
+            if [ -f trivy-report.json ]; then
+              trivy convert --scanners vuln --format table trivy-report.json
+            else
+              echo 'No report produced.'
+            fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Convert Trivy vulnerabilities to SARIF
+        run: trivy convert --format sarif --output trivy.sarif trivy-report.json
+      - name: Upload Trivy SARIF
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-backend-image
 
   push:
     name: Publish image to ACR
