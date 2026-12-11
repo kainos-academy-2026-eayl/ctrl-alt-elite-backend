@@ -1,6 +1,55 @@
 # ctrl-alt-elite-backend
 Ctrl Alt Elite Backend
 
+## Microsoft Entra staff sign-in
+
+Entra staff sign-in is **disabled by default** and has not been rolled out.
+When enabled, staff use Microsoft sign-in; customer password login is unchanged.
+Local staff password login and existing password-only staff tokens are rejected.
+The website retains its existing database-backed staff roles.
+
+The frontend uses the authorization-code flow with PKCE, state and nonce.
+The backend validates the Microsoft-signed ID token for the configured
+single tenant and app, accepts it only once, and requires a separately approved
+link to an existing staff account. Linking uses the Entra user **object ID**,
+not email or display name. Removing a link invalidates the site's staff sessions.
+
+For a **test environment only**:
+
+1. Have an Entra administrator register a single-tenant web app with the exact
+   frontend callback URI. The local test registration uses
+   `http://localhost:3000/auth/microsoft/callback`.
+2. Before enabling sign-in, have the tenant administrator verify that the
+   appropriate MFA/Conditional Access policies actually apply to the app and
+   test accounts. Entra sign-in alone does not guarantee MFA.
+3. Back up the test database and apply migrations to that database only, using
+   its explicitly verified `DATABASE_URL` and `npm run db:deploy`.
+4. On both services configure `ENTRA_TENANT_ID` and `ENTRA_CLIENT_ID`. The
+   frontend also needs `ENTRA_CLIENT_SECRET` and `ENTRA_REDIRECT_URI`; store
+   credentials in an approved secret store, never in source control or logs.
+5. After independently verifying each person's identity and Entra object ID,
+   an authorised operator with database access can run `npm run build` then
+   `node dist/link-staff-entra.js` interactively. Enter `LINK` or `UNLINK` and
+   an approved change reference without secrets. Changes and their references
+   are recorded in `StaffEntraLinkAudit`; restrict database and log access and
+   retain independent operator/change records. The command refuses to overwrite
+   an existing link: unlink the verified old identity before linking a new one.
+6. Only after accounts are linked, enable `ENTRA_STAFF_ENABLED=true` on both
+   services in a coordinated test deployment and test staff and customer login,
+   MFA, denied/unlinked access, unlinking and recovery with a real account.
+
+The local website session lasts up to one hour. Disabling an account in Entra
+does not immediately revoke an already-issued website session: unlink the
+identity to revoke it locally, and follow the organisation's Entra recovery and
+account-revocation procedures. Local logout does not sign out of Microsoft.
+
+Do not enable this in Azure production without an approved rollout, a durable
+database, recovery plan, secure app credentials and a security review. The
+current Azure Terraform config uses an `EmptyDir` PostgreSQL volume; data can
+be lost when the container app is replaced. Fix and verify persistence before
+relying on staff identity links. No live database migration is performed by
+these instructions.
+
 ## Dependency updates
 
 [Dependabot](.github/dependabot.yml) checks weekly for updates to npm
