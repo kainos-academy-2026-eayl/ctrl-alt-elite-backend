@@ -93,18 +93,30 @@ Container Apps do not expose an atomic cross-resource lock, so the workflow
 uses a second inventory immediately before deletion to minimize, but not
 eliminate, the deployment-change race.
 
-## Azure dev proof-of-concept database
+## Azure dev database
 
-The backend Container App runs PostgreSQL 17 as a sidecar in the same replica.
-The backend connects to it at `127.0.0.1:5432` and applies Prisma migrations
-and the demo seed before starting. PostgreSQL is not exposed through ingress.
+The dev backend uses the `ctrl_alt_elite_dev` database on the shared Azure
+Database for PostgreSQL Flexible Server, managed separately in
+[my-infrastructure/shared-database](my-infrastructure/shared-database/README.md).
+It connects as the `ctrl_alt_elite_dev` role over TLS
+(`sslmode=require`); that role cannot connect to the prod database. Set the
+`DATABASE_PASSWORD` GitHub secret to the role's password. The server hostname
+is `database_host` in [dev.tfvars](my-infrastructure/dev.tfvars).
 
-The database uses replica-scoped `EmptyDir` storage. It survives an individual
-container restart but is lost when the replica is replaced or stopped. A new
-replica starts with the seed, not a copy of the local database. Keep one replica:
-each replica has its own separate database. Do not use real or sensitive data.
-The seed includes a demo customer with a known password; use this only in an
-appropriately restricted test environment, as both dev app ingresses are public.
+Data persists across deployments, revisions and restarts, and the server keeps
+7 days of point-in-time backups. At startup the backend applies Prisma
+migrations and adds any missing sample products and translations
+(`INITIALIZE_CATALOGUE_ONLY=true`) without overwriting existing rows. Because
+migrations run on every merge against persistent data, review them for data
+loss before merging.
+
+The demo customer (`demo@example.com`) is only created by the full seed. To
+create it once on a fresh database, open the backend Container App's console
+(*Monitoring → Console*, container `backend`, `/bin/sh`) and run
+`INITIALIZE_CATALOGUE_ONLY=false node dist/seed.js`. Don't run it again: it
+resets the seeded products' fields. Its password is known, so use it only in
+an appropriately restricted test environment, as both dev app ingresses are
+public. Do not use real or sensitive data in dev.
 
 By default, the **Terraform dev** CI job deploys whatever the `latest` tag of
 `ctrl-alt-elite-backend` and `ctrl-alt-elite-frontend` points to in ACR,
@@ -116,7 +128,7 @@ workflow on `main` here from the Actions tab (**Run workflow**). Do not set the 
 [dev.tfvars](my-infrastructure/dev.tfvars): `-var-file` values override the
 `TF_VAR_*` variables. For local Terraform runs, export
 `TF_VAR_backend_image` and `TF_VAR_frontend_image` first. A successful Terraform apply alone does
-not prove startup succeeded. Check the backend and database logs in Azure, then
+not prove startup succeeded. Check the backend logs in Azure, then
 request `/api/products` from the backend and verify the frontend shows products.
 
 ## Prod Container Apps

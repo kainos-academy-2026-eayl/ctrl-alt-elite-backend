@@ -100,16 +100,11 @@ resource "azurerm_container_app" "backend" {
   }
 
   secret {
-    name  = "database-password"
-    value = var.database_password
-  }
-
-  secret {
     name = "database-url"
     value = join("", [
-      "postgresql://ctrl_alt_elite:",
+      "postgresql://ctrl_alt_elite_dev:",
       local.database_password_uri_encoded,
-      "@127.0.0.1:5432/ctrl_alt_elite"
+      "@", var.database_host, ":5432/ctrl_alt_elite_dev?sslmode=require",
     ])
   }
 
@@ -125,11 +120,6 @@ resource "azurerm_container_app" "backend" {
     min_replicas = 1
     max_replicas = 1
 
-    volume {
-      name         = "postgres-data"
-      storage_type = "EmptyDir"
-    }
-
     container {
       name   = "backend"
       image  = var.backend_image
@@ -141,8 +131,15 @@ resource "azurerm_container_app" "backend" {
         value = "3001"
       }
 
+      # The database persists, so only add missing catalogue rows; a full
+      # seed would revert admin edits to seeded products on every restart.
       env {
         name  = "INITIALIZE_DATABASE"
+        value = "false"
+      }
+
+      env {
+        name  = "INITIALIZE_CATALOGUE_ONLY"
         value = "true"
       }
 
@@ -183,38 +180,6 @@ resource "azurerm_container_app" "backend" {
         }
       }
     }
-    container {
-      name   = "database"
-      image  = var.database_image
-      cpu    = 0.25
-      memory = "0.5Gi"
-
-      env {
-        name  = "POSTGRES_USER"
-        value = "ctrl_alt_elite"
-      }
-
-      env {
-        name        = "POSTGRES_PASSWORD"
-        secret_name = "database-password"
-      }
-
-      env {
-        name  = "POSTGRES_DB"
-        value = "ctrl_alt_elite"
-      }
-
-      env {
-        name  = "PGDATA"
-        value = "/var/lib/postgresql/data/pgdata"
-      }
-
-      volume_mounts {
-        name = "postgres-data"
-        path = "/var/lib/postgresql/data"
-      }
-    }
-
   }
 
   ingress {
