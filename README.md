@@ -138,20 +138,21 @@ configuration with its own state key (`backend-prod.tfstate`). It manages the
 prod foundation and both Container Apps. Only the frontend has public ingress;
 it calls the backend within the same Container Apps environment.
 
-For the academy demo, the backend runs PostgreSQL as a sidecar in the same
-replica, without database ingress. Keep one replica: `EmptyDir` storage is
-lost when the replica is replaced or stopped. Do not store real or sensitive
-data in this database.
+The prod backend uses the `ctrl_alt_elite_prod` database on the shared Azure
+Database for PostgreSQL Flexible Server, managed separately in
+[my-infrastructure/shared-database](my-infrastructure/shared-database/README.md).
+It connects as the `ctrl_alt_elite_prod` role over TLS; data persists across
+promotions and restarts, with 7 days of point-in-time backups.
 
 Before deploying the apps:
 
 - Grant `id-ctrl-alt-elite-prod` `AcrPull` on the registry and
   `Key Vault Secrets User` on `CtrlVaultElite-Prod`. These grants are managed
   outside Terraform.
-- Set `jwt-secret` (shared by both prod apps, not reused from dev) and a fresh
-  `postgres-password` in the prod vault. Set `database-url` to
-  `postgresql://ctrl_alt_elite_prod:<encoded-password>@127.0.0.1:5432/ctrl_alt_elite_prod`,
-  substituting the same password in URL-encoded form. Terraform references the
+- Set `jwt-secret` (shared by both prod apps, not reused from dev) in the prod
+  vault. Set `database-url` to
+  `postgresql://ctrl_alt_elite_prod:<url-encoded-password>@psql-ctrl-alt-elite.postgres.database.azure.com:5432/ctrl_alt_elite_prod?sslmode=require`,
+  using the `ctrl_alt_elite_prod` role password. Terraform references the
   secret URLs, not their values.
 
 From the backend repository root, with `TF_DATA_DIR` unset, set
@@ -159,9 +160,8 @@ From the backend repository root, with `TF_DATA_DIR` unset, set
 for the versions tested in dev (use digests or commit-SHA tags, not `latest`).
 These two variables are used when Terraform creates the apps. For existing
 apps, Terraform leaves those application images to the promotion workflow
-and still manages all other settings, including the PostgreSQL sidecar image.
-Use a backend image built with `INITIALIZE_CATALOGUE_ONLY` support. Set
-`TF_VAR_database_image` to the dev PostgreSQL image (`postgres:17-alpine`).
+and still manages all other settings.
+Use a backend image built with `INITIALIZE_CATALOGUE_ONLY` support.
 To preview the infrastructure configuration locally, run:
 
 ```bash
@@ -169,11 +169,10 @@ terraform -chdir=my-infrastructure/prod init -reconfigure &&
   terraform -chdir=my-infrastructure/prod plan -var-file=prod.tfvars
 ```
 
-At startup the prod backend waits for PostgreSQL, applies migrations and
-loads missing sample products and translations without overwriting existing
-rows or creating the demo customer. A replacement replica starts with the
-sample catalogue, not a copy of the previous database. Older backend images
-ignore `INITIALIZE_CATALOGUE_ONLY` and still need manual initialization.
+At startup the prod backend applies migrations and loads missing sample
+products and translations without overwriting existing rows or creating the
+demo customer. Older backend images ignore `INITIALIZE_CATALOGUE_ONLY` and
+still need manual initialization.
 After deployment, check `/health` and `/api/products` via the `frontend_url`
 output and confirm the backend's ingress is internal.
 
@@ -233,16 +232,17 @@ not produce a release manifest or deploy to prod.
 2. Review the plan summary. Run the workflow again with `action=apply` and the
    **promotion plan's run ID** as `plan_run_id`. Plans expire after one day;
    create a fresh plan if `main` moves. Apply updates only the named `backend`
-   and `frontend` containers whose images differ. It does not rebuild, resolve
-   `latest`, or change the PostgreSQL sidecar image.
+   and `frontend` containers whose images differ. It does not rebuild or resolve
+   `latest`.
 3. Check the run summary for the prod URL, both live digests and the smoke
    test results. The updates are sequential, not atomic. If the run fails,
    check the live revisions before retrying in a new run. To roll back, plan
    and apply an earlier known-good CI run. Dev manifest artifacts are retained
    for up to 90 days; the referenced digests must still exist in ACR.
 
-An update that creates a new backend revision resets the disposable prod
-database, even when the PostgreSQL image stays the same.
+Prod data persists across promotions, but each new backend revision applies
+its Prisma migrations to it. Rolling back the image does not roll back a
+migration, so review migrations for data loss before promoting.
 
 ## Connecting the product frontend
 

@@ -113,6 +113,58 @@ The connection limit of 20 per role stops one environment starving the other
 must fail with *permission denied for database*; the same connection to
 `dbname=ctrl_alt_elite_dev` must succeed.
 
+## Prod cutover from the sidecar (one-off)
+
+Merging the prod change does nothing until an operator applies
+`my-infrastructure/prod`. Do this in one sitting and **in this order**: once
+the Key Vault secret changes, any restart points prod at the new database, and
+the apply removes the sidecar together with its data.
+
+1. **Announce a write freeze** (no promotions or prod changes) for about 15
+   minutes.
+2. **Copy prod data** from the running sidecar. Open the portal → Container
+   App `ctrl-alt-elite-backend-prod` → *Monitoring → Console* → container
+   **`database`** → `/bin/sh` (or
+   `az containerapp exec -g rg-ctrl-alt-elite-tf-prod -n ctrl-alt-elite-backend-prod --container database --command sh`),
+   then run:
+
+   ```sh
+   read -s PGPASSWORD; export PGPASSWORD      # ctrl_alt_elite_prod role password on the shared server
+   pg_dump -U ctrl_alt_elite_prod -d ctrl_alt_elite_prod --no-owner --no-privileges \
+     | psql "host=psql-ctrl-alt-elite.postgres.database.azure.com port=5432 dbname=ctrl_alt_elite_prod user=ctrl_alt_elite_prod sslmode=require" \
+            -v ON_ERROR_STOP=1 --single-transaction
+   ```
+
+   `pg_dump` uses the local socket without a password. The copy includes
+   `_prisma_migrations`, so the next `migrate deploy` does nothing, and the
+   objects end up owned by `ctrl_alt_elite_prod`.
+3. **Verify the copy:** compare `SELECT count(*)` on `"User"`, `"Product"`,
+   `"order"`, `order_products` and `"SupportTicket"` in both databases.
+4. **Update the Key Vault secret:** `CtrlVaultElite-Prod` → *Secrets* →
+   `database-url` → **+ New version**:
+   `postgresql://ctrl_alt_elite_prod:<url-encoded-password>@psql-ctrl-alt-elite.postgres.database.azure.com:5432/ctrl_alt_elite_prod?sslmode=require`
+5. **Apply prod:**
+
+   ```bash
+   terraform -chdir=my-infrastructure/prod plan -var-file=prod.tfvars -out=tfplan
+   terraform -chdir=my-infrastructure/prod apply tfplan
+   ```
+
+   The plan must show only the `database` container, the `postgres-data`
+   volume and the `postgres-password` secret being removed from the backend.
+   The new revision reads the new secret version.
+6. **Verify:** run
+   `scripts/check-release.sh rg-ctrl-alt-elite-tf-prod ctrl-alt-elite-frontend-prod ctrl-alt-elite-backend-prod`,
+   log in as an existing user and see their past orders, check the backend
+   logs for TLS or authentication errors, and check the server's *Metrics*
+   show active connections.
+7. **Clean up:** end the freeze, run a promotion and confirm the data
+   survives it, then disable the old `postgres-password` secret in Key Vault.
+
+**Rollback:** before step 5, restore the previous `database-url` secret
+version; prod is untouched. After step 5, revert the prod change and re-apply.
+The sidecar returns empty, so prefer fixing forward.
+
 ## Restore
 
 1. Portal → server → *Backup and restore* → **Restore** (point-in-time) to a
