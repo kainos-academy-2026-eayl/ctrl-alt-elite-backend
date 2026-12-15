@@ -1,0 +1,140 @@
+# Shared PostgreSQL server
+
+This Terraform root manages one Azure Database for PostgreSQL Flexible Server
+that holds the dev and prod databases for ctrl-alt-elite. It has its own state
+key (`backend-shared-database.tfstate`) and is **only applied manually by an
+operator**. CI never applies it: the server holds prod data, so it must not
+belong to the dev root (applied on every merge) or the prod root.
+
+| Item | Value |
+| --- | --- |
+| Resource group | `rg-ctrl-alt-elite-tf-shared` |
+| Server | `psql-ctrl-alt-elite` (PostgreSQL 17, `B_Standard_B1ms`, 32 GiB) |
+| Backups | 7-day point-in-time restore, no geo-redundancy |
+| Networking | Public access, "Allow Azure services" firewall rule, TLS required |
+| Databases | `ctrl_alt_elite_dev`, `ctrl_alt_elite_prod` |
+| App roles | `ctrl_alt_elite_dev`, `ctrl_alt_elite_prod` (created by hand, see below) |
+
+The server admin (`pgadmin`) is for operators only. Each app connects with its
+own role, which owns only its own database:
+
+```
+postgresql://<role>:<url-encoded-password>@psql-ctrl-alt-elite.postgres.database.azure.com:5432/<db>?sslmode=require
+```
+
+`prevent_destroy` on the server and both databases, plus a portal-managed
+`CanNotDelete` lock on the server, protect against accidental deletion.
+
+## Trade-offs of sharing one server
+
+- Heavy dev load, server restarts and maintenance windows also affect prod.
+- Point-in-time restore restores the **whole server** to a new server.
+- "Allow Azure services" admits connections from any Azure IP, including other
+  tenants. Protection relies on TLS, strong per-role passwords and the revoked
+  `CONNECT` privilege. Never use the admin login in an app.
+- **Don't stop the server to save money**: stopping it takes prod down.
+
+## Pre-flight
+
+1. Check B1ms and PostgreSQL 17 are available in UK South:
+   `az postgres flexible-server list-skus -l uksouth -o table`.
+2. Confirm `psql-ctrl-alt-elite.postgres.database.azure.com` is free; if not,
+   change `server_name` in [shared.tfvars](shared.tfvars).
+3. The operator needs Contributor on the subscription (or the new resource
+   group) and Storage Blob Data Contributor on the `ctrlaltelitestate` state
+   container. Contributor cannot create locks, so the lock is added separately
+   by an Owner (see below).
+4. Generate three strong passwords in a password manager: server admin,
+   `ctrl_alt_elite_dev` and `ctrl_alt_elite_prod`. Never commit them.
+
+## Apply
+
+From the backend repository root:
+
+```bash
+az login
+read -rs TF_VAR_admin_password && export TF_VAR_admin_password
+export TF_VAR_alert_email_address='team@example.com'
+# Optional operator IPs for psql access:
+# export TF_VAR_admin_ip_allowlist='{"caolan-laptop":"203.0.113.10"}'
+terraform -chdir=my-infrastructure/shared-database init
+terraform -chdir=my-infrastructure/shared-database plan -var-file=shared.tfvars -out=tfplan
+terraform -chdir=my-infrastructure/shared-database apply tfplan
+```
+
+`admin_password` is write-only and is not stored in state. To rotate it,
+export the new value and increment `admin_password_version`.
+
+Then check in the portal: status **Ready**, version 17; *Networking* has public
+access on with "Allow public access from any Azure service…" ticked; both
+databases exist; *Server parameters* `require_secure_transport` = **ON**.
+
+### Add the delete lock (subscription Owner, one-off)
+
+Locks need Owner or User Access Administrator, so they are not managed here.
+Ask an Owner to open the server → *Locks* → **Add**, name
+`do-not-delete-shared-postgres`, type **Delete**, note "Holds dev and prod
+data". The lock also blocks deleting the server's child resources, so an
+Owner must remove it temporarily before removing an `admin_ip_allowlist` entry.
+
+## Create the app roles (one-off)
+
+The azurerm provider can't manage roles inside PostgreSQL. Open the portal →
+server → **Connect** → *Open Cloud Shell*, or use `psql` from an IP in
+`admin_ip_allowlist`. Connect as `pgadmin` to database `postgres` with
+`sslmode=require`, then run:
+
+```sql
+-- \password keeps the secrets out of shell history.
+CREATE ROLE ctrl_alt_elite_dev  LOGIN CONNECTION LIMIT 20;
+\password ctrl_alt_elite_dev
+CREATE ROLE ctrl_alt_elite_prod LOGIN CONNECTION LIMIT 20;
+\password ctrl_alt_elite_prod
+
+-- PG16+: the creator must be a member to hand over ownership.
+GRANT ctrl_alt_elite_dev  TO pgadmin;
+GRANT ctrl_alt_elite_prod TO pgadmin;
+
+ALTER DATABASE ctrl_alt_elite_dev  OWNER TO ctrl_alt_elite_dev;
+ALTER DATABASE ctrl_alt_elite_prod OWNER TO ctrl_alt_elite_prod;
+
+-- Only the owning role (and the admin) may connect to each database.
+REVOKE CONNECT, TEMPORARY ON DATABASE ctrl_alt_elite_dev  FROM PUBLIC;
+REVOKE CONNECT, TEMPORARY ON DATABASE ctrl_alt_elite_prod FROM PUBLIC;
+```
+
+In PostgreSQL 15+ the `public` schema is owned by `pg_database_owner`, so each
+role can run `prisma migrate deploy` in its own database without further grants.
+The connection limit of 20 per role stops one environment starving the other
+(B1ms allows about 50 connections).
+
+**Check isolation:** connecting with
+`psql "host=psql-ctrl-alt-elite.postgres.database.azure.com dbname=ctrl_alt_elite_prod user=ctrl_alt_elite_dev sslmode=require"`
+must fail with *permission denied for database*; the same connection to
+`dbname=ctrl_alt_elite_dev` must succeed.
+
+## Restore
+
+1. Portal → server → *Backup and restore* → **Restore** (point-in-time) to a
+   new server.
+2. `pg_dump` the affected database from the restored server and load it into
+   the live one, or repoint that environment's `DATABASE_URL` at the restored
+   server.
+3. Delete the restored server once finished. Practise this once after go-live.
+
+## Password rotation
+
+- App roles: `ALTER ROLE … PASSWORD` (or `\password`), then update the GitHub
+  `DATABASE_PASSWORD` secret (dev) or a new version of the Key Vault
+  `database-url` secret (prod), then roll a new revision.
+- Admin: change `TF_VAR_admin_password` and bump `admin_password_version`.
+
+## Migrations now run against persistent data
+
+Dev applies Prisma migrations on every merge and prod on every promotion, so
+review migrations for data loss before merging.
+
+## Alerts
+
+[monitoring.tf](monitoring.tf) emails the team when CPU or storage is above
+80%, or active connections exceed 40, averaged over 5 minutes.

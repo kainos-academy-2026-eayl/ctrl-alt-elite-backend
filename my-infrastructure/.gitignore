@@ -9,3 +9,6 @@ tfplan
 # Allow committing environment tfvars that contain NO secrets
 !dev.tfvars
 !prod.tfvars
+
+# The shared database root holds no secrets in its tfvars.
+!shared-database/shared.tfvars
