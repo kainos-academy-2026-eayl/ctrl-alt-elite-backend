@@ -73,6 +73,7 @@ export function createApp(
   services: AppServices = createServices(database),
   options: {
     enableTestErrors?: boolean;
+    trustProxy?: boolean;
     /** Enables card payments through Stripe Checkout. */
     payments?: PaymentsConfig;
   } = {},
@@ -88,6 +89,9 @@ export function createApp(
     requireUser,
   } = createAuthorization(database, jwtSecret);
   const app = express();
+  if (options.trustProxy) {
+    app.set('trust proxy', 1);
+  }
   app.use(requestLogger);
   app.use(cors({ origin: frontendOrigin }));
 

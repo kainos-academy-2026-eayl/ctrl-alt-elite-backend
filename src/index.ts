@@ -19,6 +19,13 @@ if (!Number.isInteger(PORT) || PORT < 0 || PORT > 65535) {
 if (!process.env.FRONTEND_ORIGIN) {
   throw new Error('FRONTEND_ORIGIN environment variable is not set');
 }
+if (
+  process.env.TRUST_PROXY !== undefined &&
+  process.env.TRUST_PROXY !== 'true' &&
+  process.env.TRUST_PROXY !== 'false'
+) {
+  throw new Error('TRUST_PROXY must be true or false');
+}
 const database = createDatabase();
 if (!process.env.JWT_SECRET) {
   throw new Error('JWT_SECRET environment variable is not set');
@@ -54,6 +61,7 @@ const app = createApp(
   undefined,
   {
     enableTestErrors: process.env.ENABLE_TEST_ERRORS === 'true',
+    trustProxy: process.env.TRUST_PROXY === 'true',
     ...(payments ? { payments } : {}),
   },
 );
