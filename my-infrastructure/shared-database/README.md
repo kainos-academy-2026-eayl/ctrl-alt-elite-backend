@@ -103,8 +103,18 @@ REVOKE CONNECT, TEMPORARY ON DATABASE ctrl_alt_elite_dev  FROM PUBLIC;
 REVOKE CONNECT, TEMPORARY ON DATABASE ctrl_alt_elite_prod FROM PUBLIC;
 ```
 
-In PostgreSQL 15+ the `public` schema is owned by `pg_database_owner`, so each
-role can run `prisma migrate deploy` in its own database without further grants.
+Azure creates databases with the `public` schema owned by its admin role, not
+by the database owner, so Prisma migrations fail with *permission denied for
+schema public* until each role owns it. Still as `pgadmin`, run:
+
+```sql
+\c ctrl_alt_elite_dev
+ALTER SCHEMA public OWNER TO ctrl_alt_elite_dev;
+\c ctrl_alt_elite_prod
+ALTER SCHEMA public OWNER TO ctrl_alt_elite_prod;
+```
+
+Each role can then run `prisma migrate deploy` in its own database.
 The connection limit of 20 per role stops one environment starving the other
 (B1ms allows about 50 connections).
 
