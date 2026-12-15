@@ -209,6 +209,7 @@ export function createApp(
   if (entraLogin) {
     app.post(
       '/api/auth/entra',
+      createLoginRateLimit(jwtSecret),
       noStore,
       async (req: Request, res: Response) => {
         const body: unknown = req.body;
