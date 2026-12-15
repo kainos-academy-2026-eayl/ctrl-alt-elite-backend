@@ -86,8 +86,13 @@ variable "frontend_image" {
   type        = string
 }
 
+variable "database_host" {
+  description = "FQDN of the shared Flexible Server"
+  type        = string
+}
+
 variable "database_password" {
-  description = "Password used by the PostgreSQL sidecar"
+  description = "Password of the ctrl_alt_elite_dev role on the shared server"
   type        = string
   sensitive   = true
 }
@@ -106,11 +111,6 @@ variable "stripe_webhook_secret" {
   sensitive   = true
 }
 
-variable "database_image" {
-  description = "PostgreSQL image used by the database sidecar"
-  type        = string
-  default     = "postgres:17-alpine"
-}
 variable "alert_email_address" {
   description = "Team email address that receives Azure Monitor alerts"
   type        = string

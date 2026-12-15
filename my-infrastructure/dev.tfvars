@@ -9,7 +9,10 @@ owner                          = "caolan"
 acr_login_server = "acraiacademy26.azurecr.io"
 # In CI, backend_image and frontend_image are set to the ACR latest digests
 # (TF_VAR_*). Values here would override them.
-database_image = "postgres:17-alpine"
+
+# Shared Flexible Server (my-infrastructure/shared-database). The
+# ctrl_alt_elite_dev role password comes from the DATABASE_PASSWORD GitHub secret.
+database_host = "psql-ctrl-alt-elite.postgres.database.azure.com"
 
 # Turns on GET /api/test-error (always 500) for testing Grafana and the 5xx alert.
 enable_test_errors = true
