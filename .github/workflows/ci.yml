@@ -107,6 +107,10 @@ jobs:
       TF_VAR_alert_email_address: ${{ secrets.ALERT_EMAIL_ADDRESS }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+      TF_VAR_entra_staff_enabled: ${{ vars.ENTRA_STAFF_ENABLED || 'false' }}
+      TF_VAR_entra_tenant_id: ${{ vars.ENTRA_TENANT_ID }}
+      TF_VAR_entra_client_id: ${{ vars.ENTRA_CLIENT_ID }}
+      TF_VAR_entra_client_secret: ${{ secrets.ENTRA_CLIENT_SECRET }}
     steps:
       - name: Check out code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
