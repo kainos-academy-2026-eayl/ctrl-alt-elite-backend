@@ -26,6 +26,12 @@ export function createEntraLogin(
     );
   return async (token: unknown) => {
     if (typeof token !== 'string' || token.length > 16_384) return null;
+    // The signature segment is the only part not covered by the signature, so
+    // a padded or otherwise non-canonical encoding of it would verify yet hash
+    // differently and slip past replay protection.
+    const signature = token.split('.')[2] ?? '';
+    if (Buffer.from(signature, 'base64url').toString('base64url') !== signature)
+      return null;
     let payload: Awaited<ReturnType<typeof jwtVerify>>['payload'];
     try {
       ({ payload } = await jwtVerify(token, keys, {
@@ -43,6 +49,7 @@ export function createEntraLogin(
         error instanceof errors.JWSInvalid ||
         error instanceof errors.JWTInvalid ||
         error instanceof errors.JWKSNoMatchingKey ||
+        error instanceof errors.JWKSMultipleMatchingKeys ||
         error instanceof errors.JWSSignatureVerificationFailed
       )
         return null;

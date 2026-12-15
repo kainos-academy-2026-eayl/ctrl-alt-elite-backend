@@ -12,7 +12,8 @@ import { createEntraLogin } from '../src/service/entra_login_service';
 const connectionString = process.env.ENTRA_TEST_DATABASE_URL;
 
 test('real PostgreSQL atomically consumes Entra tokens and revokes sessions when unlinked', {
-  skip: !connectionString,
+  // CI always provides the database, so a missing URL there fails instead of skipping.
+  skip: !connectionString && !process.env.CI,
 }, async () => {
   if (!connectionString)
     throw new Error('A dedicated test database is required.');

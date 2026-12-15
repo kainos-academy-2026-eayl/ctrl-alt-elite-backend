@@ -16,6 +16,21 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+    services:
+      # Throwaway database for tests/entraDatabase.integration.test.ts.
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - name: Check out code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -32,12 +47,18 @@ jobs:
         run: npm run db:generate
         env:
           DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      - name: Apply migrations to the test database
+        run: npm run db:deploy
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
       - name: Build
         run: npm run build
       - name: Lint
         run: npm run lint
       - name: Test
         run: npm run test
+        env:
+          ENTRA_TEST_DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
       - name: Display message
         run: echo "schweet"
 

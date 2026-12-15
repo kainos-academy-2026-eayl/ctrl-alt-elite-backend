@@ -93,6 +93,39 @@ test('accepts a signed linked staff identity once, rejecting token replay', asyn
   assert.equal(await login(token), null);
 });
 
+test('rejects replay of a used token with a re-encoded signature', async () => {
+  const { login } = fixture();
+  const token = await signToken();
+  assert.equal((await login(token))?.identityId, 'identity-1');
+  assert.equal(await login(`${token}==`), null);
+  assert.equal(await login(`${token}=`), null);
+});
+
+test('treats a token without kid as invalid when several signing keys match', async () => {
+  const first = await generateKeyPair('RS256');
+  const second = await generateKeyPair('RS256');
+  const ambiguousKeys = createLocalJWKSet({
+    keys: [
+      { ...(await exportJWK(first.publicKey)), alg: 'RS256' },
+      { ...(await exportJWK(second.publicKey)), alg: 'RS256' },
+    ],
+  });
+  const login = createEntraLogin(
+    {} as PrismaClient,
+    { tenantId, clientId },
+    ambiguousKeys,
+  );
+  const token = await new SignJWT({ tid: tenantId, oid: objectId })
+    .setProtectedHeader({ alg: 'RS256' })
+    .setIssuer(issuer)
+    .setAudience(clientId)
+    .setSubject('subject')
+    .setIssuedAt()
+    .setExpirationTime('5m')
+    .sign(first.privateKey);
+  assert.equal(await login(token), null);
+});
+
 test('rejects invalid tenant, audience, issuer, expiry, unlinked or non-staff identities', async () => {
   const { login, state } = fixture();
   for (const claims of [
