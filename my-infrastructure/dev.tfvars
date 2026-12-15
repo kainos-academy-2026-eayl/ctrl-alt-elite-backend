@@ -24,6 +24,6 @@ tags = {
 # Entra staff sign-in stays off until staff accounts are linked. CI reads the
 # ENTRA_STAFF_ENABLED, ENTRA_TENANT_ID and ENTRA_CLIENT_ID repository variables
 # and the ENTRA_CLIENT_SECRET secret. The redirect URI registered on the Entra
-# app must be <FRONTEND_ORIGIN>/auth/microsoft/callback.
+# app must be https://<frontend app FQDN>/auth/microsoft/callback.
 
 # alert_email_address comes from the ALERT_EMAIL_ADDRESS GitHub secret (TF_VAR_alert_email_address).
