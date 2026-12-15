@@ -10,6 +10,8 @@ resource "azurerm_resource_group" "this" {
 }
 
 resource "azurerm_postgresql_flexible_server" "this" {
+  #checkov:skip=CKV_AZURE_136:Geo-redundant backups are not needed for the academy project; 7-day local PITR is the accepted recovery target
+  #checkov:skip=CKV2_AZURE_57:Private endpoint deferred; the Container Apps environments have no VNet, so public access with TLS and per-role passwords is the accepted design
   name                          = var.server_name
   resource_group_name           = azurerm_resource_group.this.name
   location                      = azurerm_resource_group.this.location
@@ -53,6 +55,7 @@ resource "azurerm_postgresql_flexible_server_database" "app" {
 
 # Same as the portal checkbox "Allow public access from any Azure service within Azure to this server".
 resource "azurerm_postgresql_flexible_server_firewall_rule" "azure_services" {
+  #checkov:skip=CKV2_AZURE_26:Container Apps have no fixed outbound IP without a VNet, so Allow Azure services is required; TLS, per-role passwords and revoked CONNECT protect the data
   name             = "AllowAllAzureServicesAndResourcesWithinAzureIps"
   server_id        = azurerm_postgresql_flexible_server.this.id
   start_ip_address = "0.0.0.0"
