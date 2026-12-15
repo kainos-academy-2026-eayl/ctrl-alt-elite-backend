@@ -10,6 +10,7 @@ import type { PrismaClient } from './generated/prisma/client';
 import { log } from './logger';
 import { createAuthorization } from './middleware/authorization_middleware';
 import { ErrorHandler } from './middleware/error_handler_middleware';
+import { createLoginRateLimit } from './middleware/login_rate_limit';
 import { noStore } from './middleware/no_store';
 import { requestLogger } from './middleware/request_logger';
 import { BasketRepository } from './repo/basket_repository';
@@ -73,6 +74,7 @@ export function createApp(
   services: AppServices = createServices(database),
   options: {
     enableTestErrors?: boolean;
+    trustProxy?: boolean;
     /** Enables card payments through Stripe Checkout. */
     payments?: PaymentsConfig;
   } = {},
@@ -88,6 +90,10 @@ export function createApp(
     requireUser,
   } = createAuthorization(database, jwtSecret);
   const app = express();
+  app.disable('x-powered-by');
+  if (options.trustProxy) {
+    app.set('trust proxy', 1);
+  }
   app.use(requestLogger);
   app.use(cors({ origin: frontendOrigin }));
 
@@ -155,31 +161,35 @@ export function createApp(
     res.status(201).json({ user });
   });
 
-  app.post('/api/auth/login', async (req: Request, res: Response) => {
-    if (!req.is('application/json')) {
-      res
-        .status(415)
-        .json({ message: 'Content-Type must be application/json.' });
-      return;
-    }
-    const authenticated = await authenticateUser(database, req.body);
-    if (!authenticated) {
+  app.post(
+    '/api/auth/login',
+    createLoginRateLimit(jwtSecret),
+    async (req: Request, res: Response) => {
+      if (!req.is('application/json')) {
+        res
+          .status(415)
+          .json({ message: 'Content-Type must be application/json.' });
+        return;
+      }
+      const authenticated = await authenticateUser(database, req.body);
+      if (!authenticated) {
+        log('info', 'user_login', {
+          event: 'user_login',
+          success: false,
+          correlationId: res.locals.correlationId,
+        });
+        res.status(401).json({ message: 'Incorrect email or password.' });
+        return;
+      }
+      const token = await issueToken(authenticated.userId);
       log('info', 'user_login', {
         event: 'user_login',
-        success: false,
+        success: true,
         correlationId: res.locals.correlationId,
       });
-      res.status(401).json({ message: 'Incorrect email or password.' });
-      return;
-    }
-    const token = await issueToken(authenticated.userId);
-    log('info', 'user_login', {
-      event: 'user_login',
-      success: true,
-      correlationId: res.locals.correlationId,
-    });
-    res.json({ ...authenticated, token });
-  });
+      res.json({ ...authenticated, token });
+    },
+  );
 
   const customers = Router();
   customers.get('/', async (req: Request, res: Response) => {
