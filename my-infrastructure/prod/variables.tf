@@ -71,11 +71,6 @@ variable "backend_image" {
   type        = string
 }
 
-variable "database_image" {
-  description = "Full PostgreSQL image reference from the release manifest tested in dev"
-  type        = string
-}
-
 variable "alert_email_address" {
   description = "Team email address that receives Azure Monitor alerts"
   type        = string

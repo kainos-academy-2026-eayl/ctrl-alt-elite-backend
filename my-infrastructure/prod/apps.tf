@@ -85,7 +85,7 @@ resource "azurerm_container_app" "backend" {
   workload_profile_name        = "Consumption"
 
   lifecycle {
-    # Keep the application container first; Terraform still owns the database image.
+    # The promotion workflow owns the backend image.
     ignore_changes = [template[0].container[0].image]
   }
 
@@ -106,25 +106,15 @@ resource "azurerm_container_app" "backend" {
   }
 
   secret {
+    # Points at ctrl_alt_elite_prod on the shared Flexible Server (see shared-database/README.md).
     name                = "database-url"
     key_vault_secret_id = "${local.vault_uri}/secrets/database-url"
-    identity            = azurerm_user_assigned_identity.app.id
-  }
-
-  secret {
-    name                = "postgres-password"
-    key_vault_secret_id = "${local.vault_uri}/secrets/postgres-password"
     identity            = azurerm_user_assigned_identity.app.id
   }
 
   template {
     min_replicas = 1
     max_replicas = 1
-
-    volume {
-      name         = "postgres-data"
-      storage_type = "EmptyDir"
-    }
 
     container {
       name   = "backend"
@@ -161,38 +151,6 @@ resource "azurerm_container_app" "backend" {
       env {
         name        = "JWT_SECRET"
         secret_name = "jwt-secret"
-      }
-    }
-
-    container {
-      name   = "database"
-      image  = var.database_image
-      cpu    = 0.25
-      memory = "0.5Gi"
-
-      env {
-        name  = "POSTGRES_USER"
-        value = "ctrl_alt_elite_prod"
-      }
-
-      env {
-        name        = "POSTGRES_PASSWORD"
-        secret_name = "postgres-password"
-      }
-
-      env {
-        name  = "POSTGRES_DB"
-        value = "ctrl_alt_elite_prod"
-      }
-
-      env {
-        name  = "PGDATA"
-        value = "/var/lib/postgresql/data/pgdata"
-      }
-
-      volume_mounts {
-        name = "postgres-data"
-        path = "/var/lib/postgresql/data"
       }
     }
   }
