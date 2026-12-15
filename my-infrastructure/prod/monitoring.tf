@@ -12,8 +12,8 @@ locals {
     backend  = azurerm_container_app.backend
   }
 
-  # CPU allocated to one replica = sum of every container in it (the backend
-  # includes its Postgres sidecar). UsageNanoCores is reported per replica,
+  # CPU allocated to one replica = sum of every container in it.
+  # UsageNanoCores is reported per replica,
   # and 1 core = 1,000,000,000 nanocores.
   cpu_alert_threshold_nanocores = {
     for name, app in local.container_apps :

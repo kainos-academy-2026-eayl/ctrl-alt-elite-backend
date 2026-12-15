@@ -2,19 +2,32 @@ import type { RequestHandler } from 'express';
 import { errors, jwtVerify, SignJWT } from 'jose';
 import type { PrismaClient } from '../generated/prisma/client';
 import { log } from '../logger';
-import { supportedRoles, type UserRole } from '../models/login_model';
+import {
+  staffRoles,
+  supportedRoles,
+  type UserRole,
+} from '../models/login_model';
 
 const issuer = 'ctrl-alt-elite-backend';
 const audience = 'ctrl-alt-elite-api';
 
-export function createAuthorization(database: PrismaClient, secret: string) {
+export function createAuthorization(
+  database: PrismaClient,
+  secret: string,
+  options: { staffEntraTenantId?: string } = {},
+) {
   if (Buffer.byteLength(secret, 'utf8') < 32) {
     throw new Error('JWT_SECRET must contain at least 32 bytes.');
   }
   const key = new TextEncoder().encode(secret);
 
-  async function issueToken(userId: string) {
-    return new SignJWT({})
+  async function issueToken(userId: string, entraIdentityId?: string) {
+    if (entraIdentityId !== undefined && !entraIdentityId.trim()) {
+      throw new Error('An Entra identity ID must not be empty.');
+    }
+    return new SignJWT({
+      ...(entraIdentityId === undefined ? {} : { entraIdentityId }),
+    })
       .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
       .setSubject(userId)
       .setIssuer(issuer)
@@ -46,6 +59,7 @@ export function createAuthorization(database: PrismaClient, secret: string) {
       }
 
       let userId: string;
+      let entraIdentityId: string | undefined;
       try {
         const { payload } = await jwtVerify(token, key, {
           algorithms: ['HS256'],
@@ -59,17 +73,42 @@ export function createAuthorization(database: PrismaClient, secret: string) {
           return;
         }
         userId = payload.sub;
+        entraIdentityId =
+          typeof payload.entraIdentityId === 'string'
+            ? payload.entraIdentityId
+            : undefined;
       } catch (error) {
         if (!(error instanceof errors.JOSEError)) throw error;
         denyAuthentication();
         return;
       }
 
-      const user = await database.user.findUnique({
-        where: { id: userId },
-        select: { role: true },
-      });
+      const user: {
+        role: string;
+        entraIdentity?: { id: string; tenantId: string } | null;
+      } | null = options.staffEntraTenantId
+        ? await database.user.findUnique({
+            where: { id: userId },
+            select: {
+              role: true,
+              entraIdentity: { select: { id: true, tenantId: true } },
+            },
+          })
+        : await database.user.findUnique({
+            where: { id: userId },
+            select: { role: true },
+          });
       if (!user) {
+        denyAuthentication();
+        return;
+      }
+      if (
+        options.staffEntraTenantId &&
+        staffRoles.some((role) => role === user.role) &&
+        (!entraIdentityId ||
+          user.entraIdentity?.id !== entraIdentityId ||
+          user.entraIdentity.tenantId !== options.staffEntraTenantId)
+      ) {
         denyAuthentication();
         return;
       }
@@ -106,11 +145,7 @@ export function createAuthorization(database: PrismaClient, secret: string) {
       'Inventory',
       'Administrator or inventory management',
     ),
-    requireAnyStaff: requireRole(
-      ['ADMIN', 'CUSTOMER_SERVICE', 'INVENTORY_MANAGEMENT'],
-      'Staff',
-      'Staff',
-    ),
+    requireAnyStaff: requireRole(staffRoles, 'Staff', 'Staff'),
     requireTicketUser: requireRole(
       ['CUSTOMER', 'ADMIN'],
       'Support ticket',
