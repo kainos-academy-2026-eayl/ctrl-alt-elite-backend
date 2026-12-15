@@ -25,6 +25,14 @@ resource "azurerm_container_app" "frontend" {
     value = var.jwt_secret
   }
 
+  dynamic "secret" {
+    for_each = var.entra_staff_enabled ? ["entra-client-secret"] : []
+    content {
+      name  = secret.value
+      value = var.entra_client_secret
+    }
+  }
+
   template {
     min_replicas = 1
     max_replicas = 1
@@ -58,6 +66,35 @@ resource "azurerm_container_app" "frontend" {
       env {
         name        = "JWT_SECRET"
         secret_name = "jwt-secret"
+      }
+
+      env {
+        name  = "ENTRA_STAFF_ENABLED"
+        value = tostring(var.entra_staff_enabled)
+      }
+
+      dynamic "env" {
+        for_each = local.entra_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.entra_staff_enabled ? ["entra-client-secret"] : []
+        content {
+          name        = "ENTRA_CLIENT_SECRET"
+          secret_name = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.entra_staff_enabled ? [local.entra_redirect_uri] : []
+        content {
+          name  = "ENTRA_REDIRECT_URI"
+          value = env.value
+        }
       }
     }
   }
@@ -163,6 +200,19 @@ resource "azurerm_container_app" "backend" {
         secret_name = "jwt-secret"
       }
 
+      env {
+        name  = "ENTRA_STAFF_ENABLED"
+        value = tostring(var.entra_staff_enabled)
+      }
+
+      dynamic "env" {
+        for_each = local.entra_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
       # Card payments are only switched on when a Stripe key is supplied.
       dynamic "env" {
         for_each = local.stripe_env
@@ -213,6 +263,16 @@ locals {
     local.stripe_enabled ? { STRIPE_SECRET_KEY = "stripe-secret-key" } : {},
     local.stripe_webhook_enabled ? { STRIPE_WEBHOOK_SECRET = "stripe-webhook-secret" } : {},
   )
+
+  # Both apps need the tenant and client IDs; the IDs are only set when
+  # sign-in is enabled so a disabled deployment carries no Entra config.
+  entra_env = var.entra_staff_enabled ? {
+    ENTRA_TENANT_ID = var.entra_tenant_id
+    ENTRA_CLIENT_ID = var.entra_client_id
+  } : {}
+
+  # Must exactly match the redirect URI registered on the Entra app.
+  entra_redirect_uri = "${trimsuffix(var.frontend_origin, "/")}/auth/microsoft/callback"
 
   database_password_uri_encoded = replace(
     urlencode(var.database_password),

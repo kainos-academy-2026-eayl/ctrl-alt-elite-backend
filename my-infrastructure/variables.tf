@@ -144,3 +144,43 @@ variable "cpu_alert_threshold_percent" {
     error_message = "CPU alert threshold must be between 1 and 100 percent."
   }
 }
+
+variable "entra_staff_enabled" {
+  description = "Turn on Microsoft Entra staff sign-in on the frontend and backend. Link staff accounts before enabling"
+  type        = bool
+  default     = false
+}
+
+variable "entra_tenant_id" {
+  description = "Directory (tenant) ID of the single-tenant Entra app registration used for staff sign-in"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.entra_staff_enabled || can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.entra_tenant_id))
+    error_message = "entra_tenant_id must be a UUID when entra_staff_enabled is true."
+  }
+}
+
+variable "entra_client_id" {
+  description = "Application (client) ID of the Entra app registration used for staff sign-in"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.entra_staff_enabled || can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.entra_client_id))
+    error_message = "entra_client_id must be a UUID when entra_staff_enabled is true."
+  }
+}
+
+variable "entra_client_secret" {
+  description = "Client secret of the Entra app registration; only the frontend receives it"
+  type        = string
+  default     = ""
+  sensitive   = true
+
+  validation {
+    condition     = !var.entra_staff_enabled || var.entra_client_secret != ""
+    error_message = "entra_client_secret is required when entra_staff_enabled is true."
+  }
+}
