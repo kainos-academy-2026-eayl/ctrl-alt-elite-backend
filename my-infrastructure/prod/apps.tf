@@ -175,6 +175,11 @@ resource "azurerm_container_app" "backend" {
       }
 
       env {
+        name  = "TRUST_PROXY"
+        value = "true"
+      }
+
+      env {
         name  = "FRONTEND_ORIGIN"
         value = local.frontend_url
       }
