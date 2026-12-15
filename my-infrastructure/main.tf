@@ -52,7 +52,7 @@ resource "azurerm_container_app" "frontend" {
         # auto-generated revision suffix that changes on every backend
         # redeploy and causes "provider produced inconsistent final plan"
         # errors during apply.
-        value = "https://${azurerm_container_app.backend.name}.${module.container_app_environment.container_app_environment_default_domain}"
+        value = "https://${azurerm_container_app.backend.name}.internal.${module.container_app_environment.container_app_environment_default_domain}"
       }
 
       env {
@@ -142,6 +142,11 @@ resource "azurerm_container_app" "backend" {
       }
 
       env {
+        name  = "TRUST_PROXY"
+        value = "true"
+      }
+
+      env {
         name  = "INITIALIZE_DATABASE"
         value = "true"
       }
@@ -218,7 +223,7 @@ resource "azurerm_container_app" "backend" {
   }
 
   ingress {
-    external_enabled           = true
+    external_enabled           = false
     allow_insecure_connections = false
     target_port                = 3001
 
