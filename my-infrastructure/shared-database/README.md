@@ -130,13 +130,33 @@ Merging the prod change does nothing until an operator applies
 the Key Vault secret changes, any restart points prod at the new database, and
 the apply removes the sidecar together with its data.
 
-1. **Announce a write freeze** (no promotions or prod changes) for about 15
-   minutes.
-2. **Copy prod data** from the running sidecar. Open the portal → Container
-   App `ctrl-alt-elite-backend-prod` → *Monitoring → Console* → container
+1. **Announce a maintenance window** (no promotions or prod changes, and
+   expect write errors on the site) for about 15 minutes.
+2. **Open the sidecar's shell.** Portal → Container App
+   `ctrl-alt-elite-backend-prod` → *Monitoring → Console* → container
    **`database`** → `/bin/sh` (or
-   `az containerapp exec -g rg-ctrl-alt-elite-tf-prod -n ctrl-alt-elite-backend-prod --container database --command sh`),
-   then run:
+   `az containerapp exec -g rg-ctrl-alt-elite-tf-prod -n ctrl-alt-elite-backend-prod --container database --command sh`).
+   Don't stop or restart the app: its data is on `EmptyDir` storage.
+3. **Block and drain all application writes.** A freeze on promotions does
+   not stop customers registering or ordering, and any write made after the
+   dump would be lost when the sidecar is removed. Make the database
+   read-only and disconnect every session so the app's pool reconnects
+   read-only (in-flight transactions are rolled back, not half-committed):
+
+   ```sh
+   psql -U ctrl_alt_elite_prod -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+   ALTER DATABASE ctrl_alt_elite_prod SET default_transaction_read_only = on;
+   SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+    WHERE datname = 'ctrl_alt_elite_prod' AND pid <> pg_backend_pid();
+   SQL
+   psql -U ctrl_alt_elite_prod -d ctrl_alt_elite_prod -c 'SHOW default_transaction_read_only;'
+   ```
+
+   The last command must print `on`. Browsing keeps working; registration,
+   checkout and admin edits fail until the cutover finishes. Prod has no
+   Stripe webhook, so no payment callbacks can be lost. Leave the sidecar
+   read-only until it is removed in step 7.
+4. **Copy prod data** in the same shell:
 
    ```sh
    read -s PGPASSWORD; export PGPASSWORD      # ctrl_alt_elite_prod role password on the shared server
@@ -147,13 +167,15 @@ the apply removes the sidecar together with its data.
 
    `pg_dump` uses the local socket without a password. The copy includes
    `_prisma_migrations`, so the next `migrate deploy` does nothing, and the
-   objects end up owned by `ctrl_alt_elite_prod`.
-3. **Verify the copy:** compare `SELECT count(*)` on `"User"`, `"Product"`,
+   objects end up owned by `ctrl_alt_elite_prod`. The read-only setting is a
+   database setting, which `pg_dump` does not copy, so the new database stays
+   writable.
+5. **Verify the copy:** compare `SELECT count(*)` on `"User"`, `"Product"`,
    `"order"`, `order_products` and `"SupportTicket"` in both databases.
-4. **Update the Key Vault secret:** `CtrlVaultElite-Prod` → *Secrets* →
+6. **Update the Key Vault secret:** `CtrlVaultElite-Prod` → *Secrets* →
    `database-url` → **+ New version**:
    `postgresql://ctrl_alt_elite_prod:<url-encoded-password>@psql-ctrl-alt-elite.postgres.database.azure.com:5432/ctrl_alt_elite_prod?sslmode=require`
-5. **Apply prod:**
+7. **Apply prod:**
 
    ```bash
    terraform -chdir=my-infrastructure/prod plan -var-file=prod.tfvars -out=tfplan
@@ -163,17 +185,28 @@ the apply removes the sidecar together with its data.
    The plan must show only the `database` container, the `postgres-data`
    volume and the `postgres-password` secret being removed from the backend.
    The new revision reads the new secret version.
-6. **Verify:** run
+8. **Verify:** run
    `scripts/check-release.sh rg-ctrl-alt-elite-tf-prod ctrl-alt-elite-frontend-prod ctrl-alt-elite-backend-prod`,
-   log in as an existing user and see their past orders, check the backend
+   log in as an existing user, see their past orders and place a test order
+   (proves writes work again), check the backend
    logs for TLS or authentication errors, and check the server's *Metrics*
    show active connections.
-7. **Clean up:** end the freeze, run a promotion and confirm the data
+9. **Clean up:** end the maintenance window, run a promotion and confirm the data
    survives it, then disable the old `postgres-password` secret in Key Vault.
 
-**Rollback:** before step 5, restore the previous `database-url` secret
-version; prod is untouched. After step 5, revert the prod change and re-apply.
-The sidecar returns empty, so prefer fixing forward.
+**Rollback:** before step 7, restore the previous `database-url` secret
+version (if changed), then re-enable writes on the sidecar from its shell:
+
+```sh
+psql -U ctrl_alt_elite_prod -d postgres <<'SQL'
+ALTER DATABASE ctrl_alt_elite_prod RESET default_transaction_read_only;
+SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+ WHERE datname = 'ctrl_alt_elite_prod' AND pid <> pg_backend_pid();
+SQL
+```
+
+Prod is then back as it was. After step 7, revert the prod change and
+re-apply. The sidecar returns empty, so prefer fixing forward.
 
 ## Restore
 
