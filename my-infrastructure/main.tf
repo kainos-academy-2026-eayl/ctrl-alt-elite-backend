@@ -4,7 +4,7 @@
 # -----------------------------------------------------------------------------
 
 resource "azurerm_container_app" "frontend" {
-  name                         = "ctrl-alt-elite-frontend-cae"
+  name                         = local.frontend_app_name
   resource_group_name          = module.resource_group.resource_group_name
   container_app_environment_id = module.container_app_environment.container_app_environment_id
   revision_mode                = "Single"
@@ -271,8 +271,12 @@ locals {
     ENTRA_CLIENT_ID = var.entra_client_id
   } : {}
 
-  # Must exactly match the redirect URI registered on the Entra app.
-  entra_redirect_uri = "${trimsuffix(var.frontend_origin, "/")}/auth/microsoft/callback"
+  frontend_app_name = "ctrl-alt-elite-frontend-cae"
+
+  # Must exactly match the redirect URI registered on the Entra app. Built from
+  # the frontend app's own address because var.frontend_origin is not
+  # guaranteed to be the public dev URL.
+  entra_redirect_uri = "https://${local.frontend_app_name}.${module.container_app_environment.container_app_environment_default_domain}/auth/microsoft/callback"
 
   database_password_uri_encoded = replace(
     urlencode(var.database_password),
