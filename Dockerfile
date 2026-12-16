@@ -14,6 +14,7 @@ ENV NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt \
 
 # corporate_ca is an optional build secret. It is only installed if one is
 # passed in, and it is never saved into the image layers.
+# hadolint ignore=DL3008
 RUN --mount=type=secret,id=corporate_ca \
     apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates libatomic1 openssl \
@@ -68,6 +69,7 @@ ENV NODE_ENV=production \
     NODE_OPTIONS=--use-system-ca
 
 # Add the company cert, then install the runtime libraries Prisma/OpenSSL need.
+# hadolint ignore=DL3018
 RUN --mount=type=secret,id=corporate_ca \
     if [ -s /run/secrets/corporate_ca ]; then \
     cat /run/secrets/corporate_ca >> /etc/ssl/certs/ca-certificates.crt; \

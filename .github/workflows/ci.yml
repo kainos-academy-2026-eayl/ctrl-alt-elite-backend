@@ -303,6 +303,11 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - name: Lint Dockerfile
+        run: |
+          docker run --rm --network none -i \
+            hadolint/hadolint@sha256:30a8fd2e785ab6176eed53f74769e04f125afb2f74a6c52aef7d463583b6d45e \
+            < Dockerfile
       - name: Build image
         run: docker build -t ctrl-alt-elite-backend:${{ github.sha }} .
       - name: Save requested PR image
