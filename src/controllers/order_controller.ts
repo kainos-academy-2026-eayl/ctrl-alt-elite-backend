@@ -1,7 +1,11 @@
 import type { Request, Response } from 'express';
 import { log } from '../logger';
 import { validateRequest } from '../middleware/validateRequest';
-import { OrderParamsSchema, orderSchema } from '../models/order_model';
+import {
+  discountQuoteSchema,
+  OrderParamsSchema,
+  orderSchema,
+} from '../models/order_model';
 import type { OrderService } from '../service/order_service';
 
 // The signed-in user always comes from the verified token (res.locals.userId),
@@ -17,6 +21,12 @@ export function createOrderController(service: OrderService) {
     },
     getPaymentMethods: (_req: Request, res: Response) => {
       res.status(200).json({ paymentMethods: service.listPaymentMethods() });
+    },
+    quoteDiscount: async (req: Request, res: Response) => {
+      const input = validateRequest(discountQuoteSchema, req.body);
+      res
+        .status(200)
+        .json(await service.quoteDiscount(res.locals.userId, input));
     },
     placeOrder: async (req: Request, res: Response) => {
       const input = validateRequest(orderSchema, req.body);

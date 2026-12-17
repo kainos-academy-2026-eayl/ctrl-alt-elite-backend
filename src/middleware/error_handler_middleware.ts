@@ -17,6 +17,7 @@ import {
   CustomerValidationError,
 } from '../errors/customer_errors';
 import { RoleNotDeterminedError } from '../errors/login_errors';
+import { DiscountCodeError } from '../errors/order_errors';
 import { RegistrationValidationError } from '../errors/registration_errors';
 import { Prisma } from '../generated/prisma/client';
 import { errorName, log } from '../logger';
@@ -60,6 +61,8 @@ export class ErrorHandler {
       res.status(400).json({ message: error.message, errors: error.errors });
     } else if (error instanceof NotFoundError) {
       res.status(404).json({ message: error.message });
+    } else if (error instanceof DiscountCodeError) {
+      res.status(409).json({ message: error.message, reason: error.reason });
     } else if (error instanceof ConflictError) {
       res.status(409).json({ message: error.message });
     } else if (error instanceof EmailAlreadyInUseError) {

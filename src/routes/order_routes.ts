@@ -7,6 +7,7 @@ import type { OrderService } from '../service/order_service';
 export function createOrderRouter(
   service: OrderService,
   requireUser: RequestHandler,
+  requireCustomer: RequestHandler,
 ) {
   const router = express.Router();
   const controller = createOrderController(service);
@@ -15,6 +16,13 @@ export function createOrderRouter(
   router.get('/payment-methods', controller.getPaymentMethods);
   // Account and order details are personal, so they are never cached.
   router.get('/account', noStore, requireUser, controller.getAccount);
+  router.post(
+    '/orders/discount',
+    noStore,
+    requireCustomer,
+    requireJson,
+    controller.quoteDiscount,
+  );
   router.post(
     '/orders',
     noStore,

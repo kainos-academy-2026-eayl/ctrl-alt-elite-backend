@@ -23,6 +23,20 @@ export class InsufficientStockError extends ConflictError {
   }
 }
 
+export class DiscountCodeError extends ConflictError {
+  constructor(
+    readonly reason:
+      | 'DISCOUNT_UNAVAILABLE'
+      | 'DELIVERY_ALREADY_FREE' = 'DISCOUNT_UNAVAILABLE',
+  ) {
+    super(
+      reason === 'DELIVERY_ALREADY_FREE'
+        ? 'Delivery is already free. Choose express delivery to use this code.'
+        : 'This discount code is invalid, expired or unavailable.',
+    );
+  }
+}
+
 function formatPounds(pence: number): string {
   return new Intl.NumberFormat('en-GB', {
     style: 'currency',

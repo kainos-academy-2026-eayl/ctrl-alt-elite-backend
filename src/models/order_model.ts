@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import type { Prisma, PrismaClient } from '../generated/prisma/client';
+import type {
+  Prisma,
+  PrismaClient,
+  WheelPrize,
+} from '../generated/prisma/client';
 
 /** Prices are fixed here so the frontend can never choose its own. */
 export const DELIVERY_OPTIONS = [
@@ -117,25 +121,35 @@ const addressSchema = z.strictObject({
     .transform((postcode) => postcode.replace(UK_POSTCODE, '$1 $2')),
 });
 
-export const orderSchema = z
-  .strictObject({
-    items: z.array(orderItemSchema).nonempty(),
+export const discountQuoteSchema = z.strictObject({
+  items: z
+    .array(orderItemSchema)
+    .nonempty()
+    .refine(
+      (items) =>
+        new Set(items.map((item) => item.productId)).size === items.length,
+      { message: 'Each product may appear only once.' },
+    ),
+  deliveryOption: z.enum(deliveryOptionIds, {
+    error: 'Choose a delivery option.',
+  }),
+  discountCode: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^SPIN-[A-F0-9]{32}$/, 'Enter a valid Spin to win code.'),
+});
+
+export const orderSchema = discountQuoteSchema
+  .partial({ discountCode: true })
+  .extend({
     customer: customerSchema,
     address: addressSchema,
-    deliveryOption: z.enum(deliveryOptionIds, {
-      error: 'Choose a delivery option.',
-    }),
     paymentMethod: z
       .enum(PAYMENT_METHODS, { error: 'Choose a payment method.' })
       .default('credit'),
-  })
-  .refine(
-    (data) => {
-      const productIds = data.items.map((item) => item.productId);
-      return new Set(productIds).size === productIds.length;
-    },
-    { message: 'Each product may appear only once.' },
-  );
+    confirmedTotalPence: z.int().nonnegative().optional(),
+  });
 
 export const OrderParamsSchema = z.object({
   orderId: z.uuid({ error: 'Order id must be a valid UUID.' }),
@@ -184,6 +198,7 @@ export const orderPaymentSelect = {
 } as const satisfies Prisma.orderSelect;
 
 export type CreateOrderInput = z.infer<typeof orderSchema>;
+export type DiscountQuoteInput = z.infer<typeof discountQuoteSchema>;
 
 export type OrderPayment = Prisma.orderGetPayload<{
   select: typeof orderPaymentSelect;
@@ -197,7 +212,7 @@ export type Account = Prisma.UserGetPayload<{ select: typeof accountSelect }>;
 
 export type OrderDatabase = Pick<
   PrismaClient,
-  '$transaction' | 'order' | 'user'
+  '$transaction' | 'order' | 'user' | 'product' | 'wheelReward'
 >;
 
 export interface OrderItemResponseDto {
@@ -215,6 +230,7 @@ export interface OrderResponseDto {
   items: OrderItemResponseDto[];
   itemsTotalPence: number;
   deliveryPricePence: number;
+  discountPence?: number;
   totalPence: number;
   paymentMethod: PaymentMethod;
   delivery: { id: string; name: string; description: string } | null;
@@ -237,6 +253,21 @@ export function toPence(pounds: number): number {
   return Math.round(pounds * 100);
 }
 
+const percentages = {
+  PERCENT_10: 10,
+  PERCENT_15: 15,
+  PERCENT_20: 20,
+  PERCENT_25: 25,
+  PERCENT_30: 30,
+} satisfies Record<Exclude<WheelPrize, 'FREE_DELIVERY'>, number>;
+
+export function itemDiscountPence(
+  prize: Exclude<WheelPrize, 'FREE_DELIVERY'>,
+  itemsTotalPence: number,
+): number {
+  return Math.round((itemsTotalPence * percentages[prize]) / 100);
+}
+
 export function toOrderResponse(order: Order): OrderResponseDto {
   const items = order.products.map((line) => ({
     productId: line.product_id,
@@ -248,14 +279,24 @@ export function toOrderResponse(order: Order): OrderResponseDto {
   const delivery = order.delivery_option
     ? findDeliveryOption(order.delivery_option)
     : undefined;
+  const itemsTotalPence = items.reduce(
+    (sum, item) => sum + item.lineTotalPence,
+    0,
+  );
+  const totalPence = toPence(order.order_total);
+  // The order snapshots the original prices and the net total. These survive
+  // cancellation even when the reward is released and later replaced.
+  const discountPence =
+    itemsTotalPence + order.delivery_price_pence - totalPence;
   return {
     id: order.id,
     status: order.order_status,
     createdAt: order.createdAt.toISOString(),
     items,
-    itemsTotalPence: items.reduce((sum, item) => sum + item.lineTotalPence, 0),
+    itemsTotalPence,
     deliveryPricePence: order.delivery_price_pence,
-    totalPence: toPence(order.order_total),
+    ...(discountPence > 0 ? { discountPence } : {}),
+    totalPence,
     paymentMethod: order.payment_method === 'CARD' ? 'card' : 'credit',
     delivery: delivery
       ? {

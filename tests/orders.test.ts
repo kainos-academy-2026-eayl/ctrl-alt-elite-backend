@@ -3,6 +3,7 @@ import { mock, test } from 'node:test';
 import request from 'supertest';
 import { createApp } from '../src/app';
 import {
+  DiscountCodeError,
   InsufficientCreditError,
   InsufficientStockError,
   OrderProductNotFoundError,
@@ -23,6 +24,7 @@ const orderId = '6c0d342d-3f30-475d-8a13-2742cf09c105';
 const lampId = '11111111-1111-4111-8111-111111111111';
 const mugId = '22222222-2222-4222-8222-222222222222';
 const express = DELIVERY_OPTIONS[1];
+const discountCode = `SPIN-${'AB'.repeat(16)}`;
 
 const validBody = {
   items: [
@@ -126,6 +128,7 @@ interface TxOptions {
   stockUpdated?: number;
   creditCharged?: number;
   balanceAfter?: number;
+  reserved?: number;
 }
 
 function fakeTransaction({
@@ -136,8 +139,26 @@ function fakeTransaction({
   stockUpdated = 1,
   creditCharged = 1,
   balanceAfter = 43953,
+  reserved = 1,
 }: TxOptions = {}) {
   return {
+    wheelReward: {
+      findFirst: mock.fn(
+        async ({ where }: { where: { customerId: string; code: string } }) =>
+          where.customerId === customerId && where.code === discountCode
+            ? { prize: 'PERCENT_25' }
+            : null,
+      ),
+      updateMany: mock.fn(
+        async ({
+          data,
+        }: {
+          data: { orderId?: string; redeemedAt?: Date };
+        }) => ({
+          count: data.orderId ? reserved : 1,
+        }),
+      ),
+    },
     product: {
       findMany: mock.fn(async (_args: unknown) => products),
       updateMany: mock.fn(async (_args: unknown) => ({ count: stockUpdated })),
@@ -148,7 +169,18 @@ function fakeTransaction({
         creditBalancePence: balanceAfter,
       })),
     },
-    order: { create: mock.fn(async (_args: unknown) => order) },
+    order: {
+      create: mock.fn(
+        async ({
+          data,
+        }: {
+          data: { customerId: string; order_total: number };
+        }) => ({
+          ...order,
+          order_total: data.order_total,
+        }),
+      ),
+    },
   };
 }
 
@@ -202,6 +234,9 @@ test('orderSchema rejects unknown fields, duplicates and unknown delivery option
   for (const body of [
     { ...validBody, customerId: 'someone-else' },
     { ...validBody, totalPence: 1 },
+    { ...validBody, discountCode: 'SPIN-123' },
+    { ...validBody, discountCode, discountPence: 5497 },
+    { ...validBody, discountCode, prize: 'PERCENT_30' },
     {
       ...validBody,
       items: [
@@ -315,12 +350,15 @@ function fakeDatabase({
   tx = fakeTransaction(),
   ownOrder = order as Order | null,
   transactionError = null as unknown,
+  role = 'CUSTOMER',
 } = {}) {
   return {
+    product: tx.product,
+    wheelReward: tx.wheelReward,
     user: {
       findUnique: mock.fn(async (args: { select: Record<string, boolean> }) =>
         args.select.role
-          ? { role: 'CUSTOMER' }
+          ? { role }
           : {
               firstName: 'Sam',
               lastName: 'Jones',
@@ -415,6 +453,112 @@ test('POST /api/orders places the order for the logged-in customer', async () =>
     data: { customerId: string };
   };
   assert.equal(created.data.customerId, customerId);
+});
+
+test('a customer can preview a code without spending it, then pay the net amount from credit', async () => {
+  const tx = fakeTransaction({ balanceAfter: 45340 });
+  const { app, auth } = await appWith(fakeDatabase({ tx }));
+  const quote = await request(app)
+    .post('/api/orders/discount')
+    .set('authorization', auth)
+    .send({
+      items: validBody.items,
+      deliveryOption: 'express',
+      discountCode: ` ${discountCode.toLowerCase()} `,
+    });
+  assert.equal(quote.status, 200);
+  assert.equal(quote.headers['cache-control'], 'no-store');
+  // £55.48 less 25%, plus the full £4.99 delivery.
+  assert.deepEqual(quote.body, {
+    itemsTotalPence: 5548,
+    deliveryPricePence: 499,
+    discountPence: 1387,
+    totalPence: 4660,
+  });
+  assert.equal(tx.product.updateMany.mock.callCount(), 0);
+  assert.equal(tx.user.updateMany.mock.callCount(), 0);
+  assert.equal(tx.wheelReward.updateMany.mock.callCount(), 0);
+
+  const placed = await request(app)
+    .post('/api/orders')
+    .set('authorization', auth)
+    .send({
+      ...validBody,
+      discountCode,
+      confirmedTotalPence: quote.body.totalPence,
+    });
+  assert.equal(placed.status, 201);
+  assert.deepEqual(placed.body.order, {
+    ...orderJson,
+    discountPence: 1387,
+    totalPence: 4660,
+  });
+  assert.deepEqual(tx.user.updateMany.mock.calls[0]?.arguments[0], {
+    where: { id: customerId, creditBalancePence: { gte: 4660 } },
+    data: { creditBalancePence: { decrement: 4660 } },
+  });
+  const [reservation, redemption] = tx.wheelReward.updateMany.mock.calls;
+  assert.equal(reservation?.arguments[0].data.orderId, orderId);
+  assert.ok(redemption?.arguments[0].data.redeemedAt instanceof Date);
+});
+
+test('discounts require a customer and a matching available code', async () => {
+  const tx = fakeTransaction();
+  const { app, auth } = await appWith(fakeDatabase({ tx }));
+  const body = { items: input.items, deliveryOption: 'express', discountCode };
+  const path = '/api/orders/discount';
+  assert.equal((await request(app).post(path).send(body)).status, 401);
+  const staff = await appWith(fakeDatabase({ role: 'ADMIN' }));
+  const forbidden = await request(staff.app)
+    .post(path)
+    .set('authorization', staff.auth)
+    .send(body);
+  assert.equal(forbidden.status, 403);
+  const invalid = await request(app)
+    .post(path)
+    .set('authorization', auth)
+    .send({ ...body, discountCode: `SPIN-${'C'.repeat(32)}` });
+  assert.equal(invalid.status, 409);
+  assert.equal(invalid.body.reason, 'DISCOUNT_UNAVAILABLE');
+  await assert.rejects(
+    repositoryWith(tx).create(
+      'another-customer',
+      { ...input, discountCode },
+      express,
+    ),
+    DiscountCodeError,
+  );
+  assert.equal(tx.order.create.mock.callCount(), 0);
+});
+
+test('stale totals and failed credit or stock checks leave the reward alone; a lost reservation aborts placement', async () => {
+  const discounted = { ...input, discountCode, confirmedTotalPence: 4660 };
+  const tx = fakeTransaction();
+  await assert.rejects(
+    repositoryWith(tx).create(
+      customerId,
+      { ...discounted, confirmedTotalPence: 1 },
+      express,
+    ),
+    /total has changed/,
+  );
+  assert.equal(tx.product.updateMany.mock.callCount(), 0);
+  for (const failed of [
+    fakeTransaction({ creditCharged: 0 }),
+    fakeTransaction({ stockUpdated: 0 }),
+  ]) {
+    await assert.rejects(
+      repositoryWith(failed).create(customerId, discounted, express),
+      /credit balance|Insufficient stock/,
+    );
+    assert.equal(failed.wheelReward.updateMany.mock.callCount(), 0);
+  }
+  const raced = fakeTransaction({ reserved: 0 });
+  await assert.rejects(
+    repositoryWith(raced).create(customerId, discounted, express),
+    DiscountCodeError,
+  );
+  assert.equal(raced.wheelReward.updateMany.mock.callCount(), 1);
 });
 
 test('POST /api/orders rejects missing logins, non-JSON bodies and invalid details', async () => {
