@@ -7,6 +7,7 @@ import type { PrismaClient } from '../src/generated/prisma/client';
 import { createAuthorization } from '../src/middleware/authorization_middleware';
 import {
   type CheckoutSession,
+  type CheckoutSessionRequest,
   createStripeGateway,
   type PaymentEvent,
   type PaymentGateway,
@@ -18,6 +19,7 @@ const orderId = '6c0d342d-3f30-475d-8a13-2742cf09c105';
 const lampId = '11111111-1111-4111-8111-111111111111';
 const sessionId = 'cs_test_123';
 const checkoutUrl = 'https://checkout.stripe.com/c/pay/cs_test_123';
+const discountCode = `SPIN-${'F0'.repeat(16)}`;
 
 const cardBody = {
   items: [{ productId: lampId, quantity: 2 }],
@@ -36,8 +38,15 @@ type Where = Record<string, unknown>;
 
 /** An in-memory order and product, enough for the card payment flow. */
 function fakeDatabase(initial: Where = {}) {
+  const reward = {
+    prize: 'PERCENT_30',
+    orderId: null as string | null,
+    redeemedAt: null as Date | null,
+    expiresAt: new Date(Date.now() + 600_000),
+  };
   const state: Where & { stock: number } = {
     id: orderId,
+    order_total: 54.97,
     customerId,
     order_status: 'AWAITING_PAYMENT',
     payment_method: 'CARD',
@@ -49,7 +58,8 @@ function fakeDatabase(initial: Where = {}) {
     Object.entries(where).every(([key, value]) => state[key] === value);
   const orderRow = () => ({
     id: orderId,
-    order_total: 54.97,
+    order_total: state.order_total,
+    wheelReward: reward.orderId === orderId ? { customerId } : null,
     order_status: state.order_status,
     payment_method: state.payment_method,
     stripe_checkout_session_id: state.stripe_checkout_session_id,
@@ -75,6 +85,30 @@ function fakeDatabase(initial: Where = {}) {
   });
   const database = {
     state,
+    reward,
+    wheelReward: {
+      findFirst: mock.fn(
+        async ({
+          where,
+        }: {
+          where: { code: string; expiresAt: { gt: Date } };
+        }) =>
+          where.code === discountCode &&
+          reward.expiresAt > where.expiresAt.gt &&
+          !reward.orderId &&
+          !reward.redeemedAt
+            ? reward
+            : null,
+      ),
+      updateMany: mock.fn(
+        async ({ where, data }: { where: Where; data: Where }) => {
+          if (where.orderId !== reward.orderId || reward.redeemedAt)
+            return { count: 0 };
+          Object.assign(reward, data);
+          return { count: 1 };
+        },
+      ),
+    },
     user: {
       findUnique: mock.fn(async (args: { select: Record<string, boolean> }) =>
         args.select.role
@@ -102,6 +136,7 @@ function fakeDatabase(initial: Where = {}) {
     },
     order: {
       create: mock.fn(async (args: { data: Where }) => {
+        state.order_total = args.data.order_total;
         state.order_status = args.data.order_status;
         state.payment_method = args.data.payment_method;
         state.stripe_checkout_session_id = null;
@@ -144,7 +179,9 @@ function session(overrides: Partial<CheckoutSession> = {}): CheckoutSession {
 
 function fakeGateway(stripeSession = session()) {
   return {
-    createCheckoutSession: mock.fn(async (_request: unknown) => stripeSession),
+    createCheckoutSession: mock.fn(
+      async (_request: CheckoutSessionRequest) => stripeSession,
+    ),
     retrieveCheckoutSession: mock.fn(async (_id: string) => stripeSession),
     expireCheckoutSession: mock.fn(async (_id: string) =>
       session({ status: 'expired', url: null }),
@@ -241,6 +278,76 @@ test('POST /api/orders by card reserves stock, keeps credit and returns the Stri
   assert.equal(sent.customerEmail, 'sam@example.com');
 });
 
+test('Stripe charges the exact rounded total and redeems a reserved discount once, even after expiry', async () => {
+  const db = fakeDatabase({ order_status: null });
+  const gateway = fakeGateway();
+  const { app, auth } = await appWith(db, gateway);
+  const placed = await request(app)
+    .post('/api/orders')
+    .set('authorization', auth)
+    .send({ ...cardBody, discountCode, confirmedTotalPence: 3998 });
+  assert.equal(placed.status, 201);
+  assert.equal(placed.body.order.discountPence, 1499);
+  assert.deepEqual([db.reward.orderId, db.reward.redeemedAt], [orderId, null]);
+  assert.equal(db.user.updateMany.mock.callCount(), 0);
+  // Two lamps after 30% cost £34.99, not twice a rounded unit price.
+  const lines = gateway.createCheckoutSession.mock.calls[0]?.arguments[0].lines;
+  assert.equal(
+    lines?.reduce((sum, line) => sum + line.unitAmountPence * line.quantity, 0),
+    3998,
+  );
+  assert.equal(lines?.at(-1)?.unitAmountPence, 499);
+
+  db.reward.expiresAt = new Date(0);
+  gateway.retrieveCheckoutSession.mock.mockImplementation(async () =>
+    session({ status: 'complete', paymentStatus: 'paid' }),
+  );
+  for (let i = 0; i < 2; i++) {
+    const result = await request(app)
+      .post(`/api/orders/${orderId}/payment/refresh`)
+      .set('authorization', auth);
+    assert.equal(result.body.order.status, 'PENDING');
+    assert.equal(result.body.order.totalPence, 3998);
+  }
+  assert.ok(db.reward.redeemedAt instanceof Date);
+  assert.equal(db.wheelReward.updateMany.mock.callCount(), 2);
+});
+
+test('free delivery requires express, removes the Stripe fee and survives confirmed cancellation without an extension', async () => {
+  const db = fakeDatabase({ order_status: null });
+  db.reward.prize = 'FREE_DELIVERY';
+  const expiry = db.reward.expiresAt;
+  const gateway = fakeGateway();
+  const { app, auth } = await appWith(db, gateway);
+  for (const deliveryOption of ['standard', 'collection-1']) {
+    const refused = await request(app)
+      .post('/api/orders')
+      .set('authorization', auth)
+      .send({ ...cardBody, discountCode, deliveryOption });
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.reason, 'DELIVERY_ALREADY_FREE');
+  }
+  assert.equal(db.wheelReward.updateMany.mock.callCount(), 0);
+  const placed = await request(app)
+    .post('/api/orders')
+    .set('authorization', auth)
+    .send({ ...cardBody, discountCode });
+  assert.equal(placed.body.order.totalPence, 4998);
+  assert.equal(placed.body.order.discountPence, 499);
+  assert.deepEqual(
+    gateway.createCheckoutSession.mock.calls[0]?.arguments[0].lines,
+    [{ name: 'Desk Lamp', unitAmountPence: 2499, quantity: 2 }],
+  );
+  assert.equal(db.reward.orderId, orderId);
+  const cancelled = await request(app)
+    .post(`/api/orders/${orderId}/payment/cancel`)
+    .set('authorization', auth);
+  assert.equal(cancelled.body.order.discountPence, 499);
+  assert.equal(db.reward.orderId, null);
+  assert.equal(db.reward.redeemedAt, null);
+  assert.equal(db.reward.expiresAt, expiry);
+});
+
 test('POST /api/orders by card is refused, without ordering, when card payments are off or fail', async () => {
   const offDatabase = fakeDatabase({ order_status: null });
   const { app: off, auth } = await appWith(offDatabase, null);
@@ -259,11 +366,16 @@ test('POST /api/orders by card is refused, without ordering, when card payments 
   });
   const { app } = await appWith(database, gateway);
   const failed = await quietly(() =>
-    request(app).post('/api/orders').set('authorization', auth).send(cardBody),
+    request(app)
+      .post('/api/orders')
+      .set('authorization', auth)
+      .send({ ...cardBody, discountCode }),
   );
   assert.equal(failed.status, 409);
   assert.equal(database.state.order_status, 'CANCELLED');
   assert.equal(database.state.stock, 3);
+  assert.equal(database.reward.orderId, null);
+  assert.equal(database.reward.redeemedAt, null);
 });
 
 test('a new order first releases the stock held by an earlier unpaid card checkout', async () => {
@@ -322,6 +434,7 @@ test('Stripe webhooks need a valid signature', async () => {
 
 test('a completed Checkout webhook marks the order paid exactly once', async () => {
   const database = fakeDatabase();
+  database.reward.orderId = orderId;
   const { app } = await appWith(database);
   const event = JSON.stringify({
     type: 'checkout.session.completed',
@@ -339,10 +452,13 @@ test('a completed Checkout webhook marks the order paid exactly once', async () 
   }
   assert.equal(database.state.order_status, 'PENDING');
   assert.equal(database.state.stock, 3);
+  assert.ok(database.reward.redeemedAt instanceof Date);
+  assert.equal(database.wheelReward.updateMany.mock.callCount(), 1);
 });
 
 test('an expired Checkout webhook cancels the order and puts the stock back once', async () => {
   const database = fakeDatabase({ stock: 1 });
+  database.reward.orderId = orderId;
   const { app } = await appWith(database);
   const event = JSON.stringify({
     type: 'checkout.session.expired',
@@ -359,6 +475,34 @@ test('an expired Checkout webhook cancels the order and puts the stock back once
   }
   assert.equal(database.state.order_status, 'CANCELLED');
   assert.equal(database.state.stock, 3);
+  assert.equal(database.reward.orderId, null);
+  assert.equal(database.wheelReward.updateMany.mock.callCount(), 1);
+});
+
+test('a processing payment keeps the reward until Stripe confirms failure', async () => {
+  const database = fakeDatabase({ stock: 1 });
+  database.reward.orderId = orderId;
+  const processing = session({ status: 'complete', paymentStatus: 'unpaid' });
+  const { app, auth } = await appWith(database, fakeGateway(processing));
+  const pending = await request(app)
+    .post(`/api/orders/${orderId}/payment/cancel`)
+    .set('authorization', auth);
+  assert.equal(pending.body.order.status, 'AWAITING_PAYMENT');
+  assert.equal(database.reward.orderId, orderId);
+  assert.equal(database.state.stock, 1);
+
+  const failure = await request(app)
+    .post('/api/payments/stripe/webhook')
+    .set('stripe-signature', 'valid')
+    .send({
+      type: 'checkout.session.async_payment_failed',
+      session: processing,
+    });
+  assert.equal(failure.status, 200);
+  assert.equal(database.state.order_status, 'CANCELLED');
+  assert.equal(database.state.stock, 3);
+  assert.equal(database.reward.orderId, null);
+  assert.equal(database.reward.redeemedAt, null);
 });
 
 test('refreshing a card order asks Stripe and records a completed payment', async () => {

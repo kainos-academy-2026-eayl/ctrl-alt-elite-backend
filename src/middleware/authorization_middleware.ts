@@ -96,6 +96,7 @@ export function createAuthorization(database: PrismaClient, secret: string) {
       'Authenticated user',
     ),
     requireAdmin: requireRole(['ADMIN'], 'Admin', 'Administrator'),
+    requireCustomer: requireRole(['CUSTOMER'], 'Wheel', 'Customer'),
     requireStaff: requireRole(
       ['ADMIN', 'CUSTOMER_SERVICE'],
       'Staff',

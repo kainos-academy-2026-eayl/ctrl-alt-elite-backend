@@ -11,13 +11,15 @@ import {
   type CreateOrderInput,
   DELIVERY_OPTIONS,
   type DeliveryOption,
+  type DiscountQuoteInput,
   findDeliveryOption,
+  itemDiscountPence,
   type OrderPayment,
   type OrderResponseDto,
   type PaymentMethod,
   toOrderResponse,
 } from '../models/order_model';
-import type { OrderRepository } from '../repo/order_repository';
+import type { OrderRepository, PlacedOrder } from '../repo/order_repository';
 import type {
   CheckoutLine,
   CheckoutSession,
@@ -53,19 +55,54 @@ function delay(ms: number): Promise<void> {
 // Reserved stock is released when the session expires.
 const CHECKOUT_SESSION_LIFETIME_MS = 35 * 60 * 1000;
 
-function checkoutLines(order: OrderResponseDto): CheckoutLine[] {
-  const lines: CheckoutLine[] = order.items.map((item) => ({
-    name: item.name,
-    unitAmountPence: item.unitPricePence,
-    quantity: item.quantity,
-  }));
-  if (order.deliveryPricePence > 0) {
+function deliveryFor(id: CreateOrderInput['deliveryOption']): DeliveryOption {
+  const delivery = findDeliveryOption(id);
+  if (!delivery) throw new Error(`Unknown delivery option: ${id}`);
+  return delivery;
+}
+
+function checkoutLines(
+  order: OrderResponseDto,
+  prize: PlacedOrder['discountPrize'],
+): CheckoutLine[] {
+  let subtotal = 0;
+  let allocated = 0;
+  const lines = order.items.map((item) => {
+    let amount = item.lineTotalPence;
+    if (prize && prize !== 'FREE_DELIVERY') {
+      // Round the running subtotal, not each unit, so the last penny matches.
+      subtotal += amount;
+      const discount = itemDiscountPence(prize, subtotal);
+      amount -= discount - allocated;
+      allocated = discount;
+    }
+    // A group of units can cost an odd number of pence after rounding.
+    if (amount % item.quantity !== 0) {
+      return {
+        name: `${item.name} (x${item.quantity})`,
+        unitAmountPence: amount,
+        quantity: 1,
+      };
+    }
+    return {
+      name: item.name,
+      unitAmountPence: amount / item.quantity,
+      quantity: item.quantity,
+    };
+  });
+  if (order.deliveryPricePence > 0 && prize !== 'FREE_DELIVERY') {
     lines.push({
       name: order.delivery?.name ?? 'Delivery',
       unitAmountPence: order.deliveryPricePence,
       quantity: 1,
     });
   }
+  const charge = lines.reduce(
+    (sum, line) => sum + line.unitAmountPence * line.quantity,
+    0,
+  );
+  if (charge !== order.totalPence)
+    throw new Error('Stripe total does not match the order.');
   return lines;
 }
 
@@ -103,13 +140,14 @@ export function createOrderService(
   async function startCardPayment(
     config: PaymentsConfig,
     order: OrderResponseDto,
+    prize: PlacedOrder['discountPrize'],
   ): Promise<string> {
     let session: CheckoutSession | undefined;
     try {
       session = await config.gateway.createCheckoutSession({
         orderId: order.id,
         customerEmail: order.customer.email,
-        lines: checkoutLines(order),
+        lines: checkoutLines(order, prize),
         successUrl: returnUrl(
           '/checkout/payment/complete',
           order.id,
@@ -122,10 +160,10 @@ export function createOrderService(
         ),
         expiresAt: new Date(Date.now() + CHECKOUT_SESSION_LIFETIME_MS),
       });
+      await repository.attachCheckoutSession(order.id, session.id);
       if (!session.url) {
         throw new Error('The Checkout Session has no URL.');
       }
-      await repository.attachCheckoutSession(order.id, session.id);
       return session.url;
     } catch (error) {
       log('error', 'card_payment_start_failed', {
@@ -134,9 +172,15 @@ export function createOrderService(
         error: errorName(error),
       });
       if (session) {
-        await config.gateway
-          .expireCheckoutSession(session.id)
-          .catch(() => undefined);
+        // Do not release a reservation while the session could still be paid.
+        const closed =
+          session.status === 'open'
+            ? await config.gateway.expireCheckoutSession(session.id)
+            : session;
+        if (closed.status !== 'expired') {
+          await reconcile(closed);
+          throw error;
+        }
       }
       await repository.releaseUnpaid({ orderId: order.id });
       throw new CardPaymentUnavailableError();
@@ -175,11 +219,7 @@ export function createOrderService(
   async function cancelUnpaid(payment: OrderPayment): Promise<void> {
     if (payment.order_status !== AWAITING_PAYMENT) return;
     const sessionId = payment.stripe_checkout_session_id;
-    if (!sessionId) {
-      await repository.releaseUnpaid({ orderId: payment.id });
-      return;
-    }
-    if (!payments) return;
+    if (!payments || !sessionId) return;
     try {
       let session = await payments.gateway.retrieveCheckoutSession(sessionId);
       if (session.status === 'open') {
@@ -221,15 +261,19 @@ export function createOrderService(
       return payments ? ['credit', 'card'] : ['credit'];
     },
 
+    quoteDiscount(customerId: string, input: DiscountQuoteInput) {
+      return repository.quoteDiscount(
+        customerId,
+        input,
+        deliveryFor(input.deliveryOption),
+      );
+    },
+
     async placeOrder(
       customerId: string,
       input: CreateOrderInput,
     ): Promise<PlacedOrderResult> {
-      const delivery = findDeliveryOption(input.deliveryOption);
-      // The request schema only accepts known options, so this cannot happen.
-      if (!delivery) {
-        throw new Error(`Unknown delivery option: ${input.deliveryOption}`);
-      }
+      const delivery = deliveryFor(input.deliveryOption);
       if (input.paymentMethod === 'card' && !payments) {
         throw new CardPaymentUnavailableError();
       }
@@ -244,16 +288,17 @@ export function createOrderService(
         }),
         delay(EARLIER_PAYMENTS_WAIT_MS),
       ]);
-      const { order, creditBalancePence } = await repository.create(
-        customerId,
-        input,
-        delivery,
-      );
+      const { order, creditBalancePence, discountPrize } =
+        await repository.create(customerId, input, delivery);
       const response = toOrderResponse(order);
       if (input.paymentMethod !== 'card' || !payments) {
         return { order: response, creditBalancePence };
       }
-      const checkoutUrl = await startCardPayment(payments, response);
+      const checkoutUrl = await startCardPayment(
+        payments,
+        response,
+        discountPrize,
+      );
       return { order: response, creditBalancePence, checkoutUrl };
     },
 

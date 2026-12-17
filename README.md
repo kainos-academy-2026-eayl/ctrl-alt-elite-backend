@@ -879,14 +879,16 @@ not let a balance go below zero. Apply the migrations with `npm run db:deploy`
 | `GET` | `/api/delivery-options` | no | `200`, `{ "deliveryOptions": [...] }` |
 | `GET` | `/api/payment-methods` | no | `200`, `{ "paymentMethods": ["credit", "card"] }` (`["credit"]` without Stripe) |
 | `GET` | `/api/account` | yes | `200`, `{ "account": { firstName, lastName, email, creditBalancePence } }` |
+| `POST` | `/api/orders/discount` | customer | `200`, `{ "itemsTotalPence": 4998, "deliveryPricePence": 499, "discountPence": 1250, "totalPence": 4247 }` |
 | `POST` | `/api/orders` | yes | `201`, `{ "order": { ... }, "creditBalancePence": 45101 }`, plus `Location` header; card orders also have `checkoutUrl` |
 | `GET` | `/api/orders/:orderId` | yes | `200`, same shape as `POST` (without `checkoutUrl`), for the customer's own order only |
 | `POST` | `/api/orders/:orderId/payment/refresh` | yes | `200`, the order after asking Stripe whether an unpaid card order has been paid |
 | `POST` | `/api/orders/:orderId/payment/cancel` | yes | `200`, the order after closing its unpaid Stripe Checkout Session and releasing its stock |
 | `POST` | `/api/payments/stripe/webhook` | Stripe signature | `200`, `{ "received": true }` |
 
-"Login" means `Authorization: Bearer <token>` from `POST /api/auth/login`, for
-any role. The customer always comes from the token, never from the body.
+"Login" means `Authorization: Bearer <token>` from `POST /api/auth/login`.
+The customer always comes from the token, never from the body. Only customers
+can preview or apply a wheel code.
 Responses from these endpoints, except the delivery and payment options, are
 sent with `Cache-Control: no-store`. Every order response includes
 `paymentMethod` (`credit` or `card`).
@@ -916,6 +918,30 @@ Delivery options and their prices are fixed by the backend
 
 `paymentMethod` is optional and defaults to `credit`.
 
+### Spin to win discounts
+
+`GET /api/wheel` checks the customer's reward. `POST /api/wheel/spins` with
+`{}` issues a ten-minute code or returns the existing active reward. An
+expired code can be replaced only if it is neither reserved nor redeemed.
+Apply the `add_wheel_reward` migration before using this feature.
+
+`POST /api/orders/discount` takes just `items`, `deliveryOption` and
+`discountCode`. This is a preview: it never reserves stock, charges credit
+or spends the reward. The backend checks the current customer's code and
+product prices. Percentage savings (10, 15, 20, 25 or 30%) are rounded once
+to the nearest penny on the items subtotal. Free delivery removes the express
+fee; using it on standard delivery or collection returns `409` with reason
+`DELIVERY_ALREADY_FREE`. Expired, reserved, redeemed and non-matching codes
+return `409` with reason `DISCOUNT_UNAVAILABLE`.
+
+For a discounted `POST /api/orders`, include `discountCode` and the preview's
+`totalPence` as `confirmedTotalPence`. The latter is a check, not a price:
+the transaction recalculates the total and rejects a mismatch. Discounted
+responses include `discountPence`, the difference between the original item
+and delivery prices and the stored net total. The code is not in the receipt.
+
+### Placing an order
+
 Phone numbers must be UK numbers made of digits, with only spaces, `+`,
 brackets, dots and dashes allowed between them. They are stored in national
 form, so `+44 (0)7700 900-123` is stored as `07700900123`. Postcodes are stored
@@ -924,12 +950,14 @@ in the standard form, for example `BT1 1AA`. In a single transaction the order s
 1. Reads each product's price and stock from the database.
 2. Reduces each product's stock with a guarded update (`stock >= quantity`), in
    product id order, so two orders can never sell the same last item.
-3. For credit, charges the items plus the delivery price to the customer's
+3. For credit, charges items plus delivery less any discount to the customer's
    credit with a guarded update (`creditBalancePence >= total`). Card orders
    leave the credit unchanged.
 4. Saves the order (status `PENDING` for credit, `AWAITING_PAYMENT` for card),
-   its contact, address and delivery details, and the unit price paid for each
-   product.
+   its contact, address and delivery details, and each original unit price.
+5. If a code was supplied, reserves it against this order only if still
+   available and unexpired. Credit orders redeem it in the same transaction.
+   A redeemed account cannot spin again.
 
 If any step fails, nothing is saved and no stock or credit changes. The order
 total is worked out in whole pence and stored in pounds in `order_total`.
@@ -939,7 +967,7 @@ total is worked out in whole pence and stored in pounds in `order_total`.
 | `400` | Invalid details, duplicate products or an unknown delivery option: `{ message, errors: [{ field, message }] }` |
 | `401` | Missing or invalid login token |
 | `404` | A product, or the order, does not exist (other customers' orders also return `404`) |
-| `409` | Not enough stock, not enough credit (for example `Your credit balance of £10.00 is not enough to pay £60.47.`), or card payments are unavailable |
+| `409` | Not enough stock or credit, unavailable card payments or code, already-free delivery, or a changed confirmed total |
 | `415` | `POST` body is not `application/json` |
 | `503` | The database was unavailable, or a transaction conflict means the customer should try again |
 
@@ -959,15 +987,19 @@ How a card order works:
 
 1. `POST /api/orders` with `"paymentMethod": "card"` reserves the stock, saves
    the order as `AWAITING_PAYMENT` and creates a Checkout Session (prices from
-   the database, in GBP, delivery as its own line, expiring after 35 minutes).
+   the database, in GBP, paid delivery as its own line, expiring after 35 minutes).
+   Stripe lines include percentage savings and omit waived delivery. Their
+   sum must equal the saved order total.
    The response's `checkoutUrl` is the Stripe page to send the customer to. If
    the session cannot be created, the order is cancelled, its stock released
    and `409` returned.
 2. When Stripe reports the session paid (`checkout.session.completed` or
-   `checkout.session.async_payment_succeeded`), the order moves to `PENDING`.
+   `checkout.session.async_payment_succeeded`), the order moves to `PENDING`
+   and any reserved reward is redeemed, even after its ten-minute deadline.
 3. When the session expires (`checkout.session.expired`), payment fails
    (`checkout.session.async_payment_failed`) or the customer cancels, the order
-   moves to `CANCELLED` and its stock is put back.
+   moves to `CANCELLED` and its stock and reward are released together.
+   The original code expiry stays unchanged.
 
 Placing any new order first cancels the customer's earlier unpaid card
 checkouts (for example after they went back from Stripe), so stock is never held

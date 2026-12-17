@@ -14,6 +14,7 @@ import { noStore } from './middleware/no_store';
 import { requestLogger } from './middleware/request_logger';
 import { BasketRepository } from './repo/basket_repository';
 import { createOrderRepository } from './repo/order_repository';
+import { createWheelRepository } from './repo/wheel_repository';
 import { createAdminOrderRouter } from './routes/admin_order_routes';
 import { createAdminProductRouter } from './routes/admin_product_routes';
 import { createAdminReportRouter } from './routes/admin_report_routes';
@@ -29,6 +30,7 @@ import {
   createAdminSupportTicketRouter,
   createSupportTicketRouter,
 } from './routes/support_ticket_routes';
+import { createWheelRouter } from './routes/wheel_routes';
 import {
   changeAdminPassword,
   getAdminProfile,
@@ -55,6 +57,7 @@ import {
   registerUser,
   validateRegistration,
 } from './service/registration_service';
+import { createWheelService } from './service/wheel_service';
 
 export interface AppServices {
   basketService: BasketService;
@@ -86,6 +89,7 @@ export function createApp(
     requireAnyStaff,
     requireInventory,
     requireUser,
+    requireCustomer,
   } = createAuthorization(database, jwtSecret);
   const app = express();
   app.use(requestLogger);
@@ -131,7 +135,13 @@ export function createApp(
     createProfileRouter(database, requireAuthenticatedUser),
   );
 
-  app.use('/api', createOrderRouter(orderService, requireUser));
+  const wheelService = createWheelService(createWheelRepository(database));
+  app.use('/api/wheel', createWheelRouter(wheelService, requireCustomer));
+
+  app.use(
+    '/api',
+    createOrderRouter(orderService, requireUser, requireCustomer),
+  );
 
   app.use(
     '/api/support/tickets',
