@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { before, test } from 'node:test';
 import { hash } from 'argon2';
+import { SignJWT } from 'jose';
 import request from 'supertest';
 import { createApp } from '../src/app';
 import { RoleNotDeterminedError } from '../src/errors/login_errors';
@@ -20,6 +21,79 @@ function databaseReturning(user: Record<string, unknown> | null) {
 }
 
 const credentials = { email: ' Admin@Company.com ', password };
+const secret = 'test-only-secret-with-at-least-32-bytes';
+
+test('direct login limits ten failures for 15 minutes, not successful logins', async (context) => {
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const database = databaseReturning({
+    id: 'user-1',
+    firstName: 'Ada',
+    lastName: 'Lovelace',
+    email: 'admin@company.com',
+    passwordHash,
+    role: 'CUSTOMER',
+  });
+  const api = request(createApp(database, 'http://localhost:5500', secret));
+  const login = () => api.post('/api/auth/login');
+  const invalid = { ...credentials, password: 'wrong' };
+  for (let attempt = 0; attempt < 9; attempt++) {
+    assert.equal((await login().send(invalid)).status, 401);
+  }
+  assert.equal((await login().send(credentials)).status, 200);
+  assert.equal((await login().send(invalid)).status, 401);
+  const blocked = await login()
+    .set('X-Forwarded-For', '192.0.2.10')
+    .set('X-Login-Client', 'untrusted')
+    .send(credentials);
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers['retry-after'], '900');
+  assert.deepEqual(blocked.body, {
+    message: 'Too many requests. Please try again later.',
+  });
+  assert.equal((await api.get('/health')).status, 200);
+  context.mock.timers.tick(899_000);
+  assert.equal((await login().send(credentials)).status, 429);
+  context.mock.timers.tick(1000);
+  assert.equal((await login().send(credentials)).status, 200);
+});
+
+test('isolates login failures by visitor behind the storefront and trusted ingress', async () => {
+  const app = createApp(
+    databaseReturning(null),
+    'http://localhost:5500',
+    secret,
+    undefined,
+    {
+      trustProxy: true,
+    },
+  );
+  const api = request(app);
+  const visitor = (ip: string) =>
+    new SignJWT({})
+      .setProtectedHeader({ alg: 'HS256' })
+      .setIssuer('ctrl-alt-elite-frontend')
+      .setAudience('ctrl-alt-elite-login-limit')
+      .setSubject(ip)
+      .setIssuedAt()
+      .setExpirationTime('30s')
+      .sign(new TextEncoder().encode(secret));
+  const login = (forwardedFor: string) =>
+    api.post('/api/auth/login').set('X-Forwarded-For', forwardedFor);
+  const storefrontLogin = async (ip: string) =>
+    login('10.0.0.1')
+      .set('X-Login-Client', await visitor(ip))
+      .send(credentials);
+  for (let attempt = 0; attempt < 10; attempt++) {
+    assert.equal((await storefrontLogin('192.0.2.1')).status, 401);
+  }
+  assert.equal((await storefrontLogin('192.0.2.1')).status, 429);
+  assert.equal((await storefrontLogin('192.0.2.2')).status, 401);
+  assert.equal(
+    (await login('192.0.2.2, 192.0.2.1').send(credentials)).status,
+    429,
+  );
+  assert.equal((await login('192.0.2.2').send(credentials)).status, 401);
+});
 
 for (const role of [
   'CUSTOMER',
@@ -123,6 +197,40 @@ test('propagates database failures', async () => {
   await assert.rejects(authenticateUser(database, credentials), failure);
 });
 
+test('Entra mode disables staff password login while preserving customer login', async () => {
+  for (const role of [
+    'ADMIN',
+    'CUSTOMER_SERVICE',
+    'INVENTORY_MANAGEMENT',
+    'CUSTOMER',
+  ]) {
+    const database = databaseReturning({
+      id: 'user-1',
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'admin@company.com',
+      passwordHash,
+      role,
+    });
+    const app = createApp(
+      database,
+      'http://localhost:3000',
+      'test-only-secret-with-at-least-32-bytes',
+      undefined,
+      {
+        staffEntra: {
+          tenantId: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+          clientId: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+        },
+      },
+    );
+    const response = await request(app)
+      .post('/api/auth/login')
+      .send(credentials);
+    assert.equal(response.status, role === 'CUSTOMER' ? 200 : 401);
+  }
+});
+
 test('login route logs success and failure events without personal data', async (context) => {
   const logged: string[] = [];
   context.mock.method(console, 'log', (line: string) => logged.push(line));
@@ -134,11 +242,7 @@ test('login route logs success and failure events without personal data', async 
     passwordHash,
     role: 'CUSTOMER',
   });
-  const app = createApp(
-    database,
-    'http://localhost:5500',
-    'test-only-secret-with-at-least-32-bytes',
-  );
+  const app = createApp(database, 'http://localhost:5500', secret);
 
   const failed = await request(app)
     .post('/api/auth/login')

@@ -5,13 +5,16 @@ import express, {
   type Response,
   Router,
 } from 'express';
+import type { EntraConfig } from './config/entra_config';
 import { BasketController } from './controllers/basketController';
 import type { PrismaClient } from './generated/prisma/client';
 import { log } from './logger';
 import { createAuthorization } from './middleware/authorization_middleware';
 import { ErrorHandler } from './middleware/error_handler_middleware';
+import { createLoginRateLimit } from './middleware/login_rate_limit';
 import { noStore } from './middleware/no_store';
 import { requestLogger } from './middleware/request_logger';
+import { staffRoles } from './models/login_model';
 import { BasketRepository } from './repo/basket_repository';
 import { createOrderRepository } from './repo/order_repository';
 import { createWheelRepository } from './repo/wheel_repository';
@@ -48,6 +51,7 @@ import {
   validateCustomerQuery,
   validateCustomerUpdate,
 } from './service/customer_service';
+import { createEntraLogin } from './service/entra_login_service';
 import { authenticateUser } from './service/login_service';
 import {
   createOrderService,
@@ -76,10 +80,15 @@ export function createApp(
   services: AppServices = createServices(database),
   options: {
     enableTestErrors?: boolean;
+    trustProxy?: boolean;
+    staffEntra?: EntraConfig;
     /** Enables card payments through Stripe Checkout. */
     payments?: PaymentsConfig;
   } = {},
 ): Express {
+  const entraLogin = options.staffEntra
+    ? createEntraLogin(database, options.staffEntra)
+    : undefined;
   const {
     issueToken,
     requireAdmin,
@@ -90,8 +99,16 @@ export function createApp(
     requireInventory,
     requireUser,
     requireCustomer,
-  } = createAuthorization(database, jwtSecret);
+  } = createAuthorization(database, jwtSecret, {
+    ...(options.staffEntra
+      ? { staffEntraTenantId: options.staffEntra.tenantId }
+      : {}),
+  });
   const app = express();
+  app.disable('x-powered-by');
+  if (options.trustProxy) {
+    app.set('trust proxy', 1);
+  }
   app.use(requestLogger);
   app.use(cors({ origin: frontendOrigin }));
 
@@ -165,31 +182,90 @@ export function createApp(
     res.status(201).json({ user });
   });
 
-  app.post('/api/auth/login', async (req: Request, res: Response) => {
-    if (!req.is('application/json')) {
-      res
-        .status(415)
-        .json({ message: 'Content-Type must be application/json.' });
-      return;
-    }
-    const authenticated = await authenticateUser(database, req.body);
-    if (!authenticated) {
+  app.post(
+    '/api/auth/login',
+    createLoginRateLimit(jwtSecret),
+    noStore,
+    async (req: Request, res: Response) => {
+      if (!req.is('application/json')) {
+        res
+          .status(415)
+          .json({ message: 'Content-Type must be application/json.' });
+        return;
+      }
+      const user = await authenticateUser(database, req.body);
+      if (
+        !user ||
+        (entraLogin && staffRoles.some((role) => role === user.role))
+      ) {
+        log('info', 'user_login', {
+          event: 'user_login',
+          success: false,
+          correlationId: res.locals.correlationId,
+        });
+        res.status(401).json({ message: 'Incorrect email or password.' });
+        return;
+      }
+      const token = await issueToken(user.userId);
       log('info', 'user_login', {
         event: 'user_login',
-        success: false,
+        success: true,
         correlationId: res.locals.correlationId,
       });
-      res.status(401).json({ message: 'Incorrect email or password.' });
-      return;
-    }
-    const token = await issueToken(authenticated.userId);
-    log('info', 'user_login', {
-      event: 'user_login',
-      success: true,
-      correlationId: res.locals.correlationId,
-    });
-    res.json({ ...authenticated, token });
-  });
+      res.json({ ...user, token });
+    },
+  );
+
+  if (entraLogin) {
+    app.post(
+      '/api/auth/entra',
+      createLoginRateLimit(jwtSecret),
+      noStore,
+      async (req: Request, res: Response) => {
+        const body: unknown = req.body;
+        if (
+          !req.is('application/json') ||
+          typeof body !== 'object' ||
+          body === null ||
+          !('idToken' in body)
+        ) {
+          res
+            .status(400)
+            .json({ message: 'A Microsoft identity token is required.' });
+          return;
+        }
+        const result = await entraLogin(body.idToken);
+        if (!result) {
+          log('info', 'user_login', {
+            event: 'user_login',
+            success: false,
+            method: 'entra',
+            correlationId: res.locals.correlationId,
+          });
+          res
+            .status(401)
+            .json({ message: 'Microsoft sign-in was not authorized.' });
+          return;
+        }
+        const { user, identityId } = result;
+        const token = await issueToken(user.id, identityId);
+        log('info', 'user_login', {
+          event: 'user_login',
+          success: true,
+          method: 'entra',
+          correlationId: res.locals.correlationId,
+        });
+        res.json({
+          userId: user.id,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          email: user.email,
+          role: user.role,
+          token,
+        });
+      },
+    );
+  }
 
   const customers = Router();
   customers.get('/', async (req: Request, res: Response) => {

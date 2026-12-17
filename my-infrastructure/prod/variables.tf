@@ -71,11 +71,6 @@ variable "backend_image" {
   type        = string
 }
 
-variable "database_image" {
-  description = "Full PostgreSQL image reference from the release manifest tested in dev"
-  type        = string
-}
-
 variable "alert_email_address" {
   description = "Team email address that receives Azure Monitor alerts"
   type        = string
@@ -96,5 +91,33 @@ variable "cpu_alert_threshold_percent" {
   validation {
     condition     = var.cpu_alert_threshold_percent > 0 && var.cpu_alert_threshold_percent <= 100
     error_message = "CPU alert threshold must be between 1 and 100 percent."
+  }
+}
+
+variable "entra_staff_enabled" {
+  description = "Turn on Microsoft Entra staff sign-in. Store entra-client-secret in the prod Key Vault and link staff accounts first"
+  type        = bool
+  default     = false
+}
+
+variable "entra_tenant_id" {
+  description = "Directory (tenant) ID of the prod Entra app registration used for staff sign-in"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.entra_staff_enabled || can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.entra_tenant_id))
+    error_message = "entra_tenant_id must be a UUID when entra_staff_enabled is true."
+  }
+}
+
+variable "entra_client_id" {
+  description = "Application (client) ID of the prod Entra app registration used for staff sign-in"
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.entra_staff_enabled || can(regex("^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$", var.entra_client_id))
+    error_message = "entra_client_id must be a UUID when entra_staff_enabled is true."
   }
 }

@@ -2,6 +2,13 @@ locals {
   frontend_app_name = "ctrl-alt-elite-frontend-prod"
   frontend_url      = "https://${local.frontend_app_name}.${azurerm_container_app_environment.prod.default_domain}"
   vault_uri         = trimsuffix(azurerm_key_vault.this.vault_uri, "/")
+
+  # The IDs are only set when sign-in is enabled so a disabled deployment
+  # carries no Entra config.
+  entra_env = var.entra_staff_enabled ? {
+    ENTRA_TENANT_ID = var.entra_tenant_id
+    ENTRA_CLIENT_ID = var.entra_client_id
+  } : {}
 }
 
 resource "azurerm_container_app" "frontend" {
@@ -29,6 +36,16 @@ resource "azurerm_container_app" "frontend" {
     name                = "jwt-secret"
     key_vault_secret_id = "${local.vault_uri}/secrets/jwt-secret"
     identity            = azurerm_user_assigned_identity.app.id
+  }
+
+  # Referenced only when enabled: the Key Vault secret must exist first.
+  dynamic "secret" {
+    for_each = var.entra_staff_enabled ? ["entra-client-secret"] : []
+    content {
+      name                = secret.value
+      key_vault_secret_id = "${local.vault_uri}/secrets/${secret.value}"
+      identity            = azurerm_user_assigned_identity.app.id
+    }
   }
 
   template {
@@ -60,6 +77,36 @@ resource "azurerm_container_app" "frontend" {
         name        = "JWT_SECRET"
         secret_name = "jwt-secret"
       }
+
+      env {
+        name  = "ENTRA_STAFF_ENABLED"
+        value = tostring(var.entra_staff_enabled)
+      }
+
+      dynamic "env" {
+        for_each = local.entra_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.entra_staff_enabled ? ["entra-client-secret"] : []
+        content {
+          name        = "ENTRA_CLIENT_SECRET"
+          secret_name = env.value
+        }
+      }
+
+      dynamic "env" {
+        # Must exactly match the redirect URI registered on the prod Entra app.
+        for_each = var.entra_staff_enabled ? ["${local.frontend_url}/auth/microsoft/callback"] : []
+        content {
+          name  = "ENTRA_REDIRECT_URI"
+          value = env.value
+        }
+      }
     }
   }
 
@@ -85,7 +132,7 @@ resource "azurerm_container_app" "backend" {
   workload_profile_name        = "Consumption"
 
   lifecycle {
-    # Keep the application container first; Terraform still owns the database image.
+    # The promotion workflow owns the backend image.
     ignore_changes = [template[0].container[0].image]
   }
 
@@ -106,25 +153,15 @@ resource "azurerm_container_app" "backend" {
   }
 
   secret {
+    # Points at ctrl_alt_elite_prod on the shared Flexible Server (see shared-database/README.md).
     name                = "database-url"
     key_vault_secret_id = "${local.vault_uri}/secrets/database-url"
-    identity            = azurerm_user_assigned_identity.app.id
-  }
-
-  secret {
-    name                = "postgres-password"
-    key_vault_secret_id = "${local.vault_uri}/secrets/postgres-password"
     identity            = azurerm_user_assigned_identity.app.id
   }
 
   template {
     min_replicas = 1
     max_replicas = 1
-
-    volume {
-      name         = "postgres-data"
-      storage_type = "EmptyDir"
-    }
 
     container {
       name   = "backend"
@@ -135,6 +172,11 @@ resource "azurerm_container_app" "backend" {
       env {
         name  = "PORT"
         value = "3001"
+      }
+
+      env {
+        name  = "TRUST_PROXY"
+        value = "true"
       }
 
       env {
@@ -162,37 +204,18 @@ resource "azurerm_container_app" "backend" {
         name        = "JWT_SECRET"
         secret_name = "jwt-secret"
       }
-    }
-
-    container {
-      name   = "database"
-      image  = var.database_image
-      cpu    = 0.25
-      memory = "0.5Gi"
 
       env {
-        name  = "POSTGRES_USER"
-        value = "ctrl_alt_elite_prod"
+        name  = "ENTRA_STAFF_ENABLED"
+        value = tostring(var.entra_staff_enabled)
       }
 
-      env {
-        name        = "POSTGRES_PASSWORD"
-        secret_name = "postgres-password"
-      }
-
-      env {
-        name  = "POSTGRES_DB"
-        value = "ctrl_alt_elite_prod"
-      }
-
-      env {
-        name  = "PGDATA"
-        value = "/var/lib/postgresql/data/pgdata"
-      }
-
-      volume_mounts {
-        name = "postgres-data"
-        path = "/var/lib/postgresql/data"
+      dynamic "env" {
+        for_each = local.entra_env
+        content {
+          name  = env.key
+          value = env.value
+        }
       }
     }
   }

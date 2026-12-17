@@ -4,7 +4,7 @@
 # -----------------------------------------------------------------------------
 
 resource "azurerm_container_app" "frontend" {
-  name                         = "ctrl-alt-elite-frontend-cae"
+  name                         = local.frontend_app_name
   resource_group_name          = module.resource_group.resource_group_name
   container_app_environment_id = module.container_app_environment.container_app_environment_id
   revision_mode                = "Single"
@@ -23,6 +23,14 @@ resource "azurerm_container_app" "frontend" {
   secret {
     name  = "jwt-secret"
     value = var.jwt_secret
+  }
+
+  dynamic "secret" {
+    for_each = var.entra_staff_enabled ? ["entra-client-secret"] : []
+    content {
+      name  = secret.value
+      value = var.entra_client_secret
+    }
   }
 
   template {
@@ -52,12 +60,41 @@ resource "azurerm_container_app" "frontend" {
         # auto-generated revision suffix that changes on every backend
         # redeploy and causes "provider produced inconsistent final plan"
         # errors during apply.
-        value = "https://${azurerm_container_app.backend.name}.${module.container_app_environment.container_app_environment_default_domain}"
+        value = "https://${azurerm_container_app.backend.name}.internal.${module.container_app_environment.container_app_environment_default_domain}"
       }
 
       env {
         name        = "JWT_SECRET"
         secret_name = "jwt-secret"
+      }
+
+      env {
+        name  = "ENTRA_STAFF_ENABLED"
+        value = tostring(var.entra_staff_enabled)
+      }
+
+      dynamic "env" {
+        for_each = local.entra_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.entra_staff_enabled ? ["entra-client-secret"] : []
+        content {
+          name        = "ENTRA_CLIENT_SECRET"
+          secret_name = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = var.entra_staff_enabled ? [local.entra_redirect_uri] : []
+        content {
+          name  = "ENTRA_REDIRECT_URI"
+          value = env.value
+        }
       }
     }
   }
@@ -100,16 +137,11 @@ resource "azurerm_container_app" "backend" {
   }
 
   secret {
-    name  = "database-password"
-    value = var.database_password
-  }
-
-  secret {
     name = "database-url"
     value = join("", [
-      "postgresql://ctrl_alt_elite:",
+      "postgresql://ctrl_alt_elite_dev:",
       local.database_password_uri_encoded,
-      "@127.0.0.1:5432/ctrl_alt_elite"
+      "@", var.database_host, ":5432/ctrl_alt_elite_dev?sslmode=require",
     ])
   }
 
@@ -125,11 +157,6 @@ resource "azurerm_container_app" "backend" {
     min_replicas = 1
     max_replicas = 1
 
-    volume {
-      name         = "postgres-data"
-      storage_type = "EmptyDir"
-    }
-
     container {
       name   = "backend"
       image  = var.backend_image
@@ -141,8 +168,20 @@ resource "azurerm_container_app" "backend" {
         value = "3001"
       }
 
+      # The database persists, so only add missing catalogue rows; a full
+      # seed would revert admin edits to seeded products on every restart.
+      env {
+        name  = "TRUST_PROXY"
+        value = "true"
+      }
+
       env {
         name  = "INITIALIZE_DATABASE"
+        value = "false"
+      }
+
+      env {
+        name  = "INITIALIZE_CATALOGUE_ONLY"
         value = "true"
       }
 
@@ -166,6 +205,19 @@ resource "azurerm_container_app" "backend" {
         secret_name = "jwt-secret"
       }
 
+      env {
+        name  = "ENTRA_STAFF_ENABLED"
+        value = tostring(var.entra_staff_enabled)
+      }
+
+      dynamic "env" {
+        for_each = local.entra_env
+        content {
+          name  = env.key
+          value = env.value
+        }
+      }
+
       # Card payments are only switched on when a Stripe key is supplied.
       dynamic "env" {
         for_each = local.stripe_env
@@ -183,42 +235,10 @@ resource "azurerm_container_app" "backend" {
         }
       }
     }
-    container {
-      name   = "database"
-      image  = var.database_image
-      cpu    = 0.25
-      memory = "0.5Gi"
-
-      env {
-        name  = "POSTGRES_USER"
-        value = "ctrl_alt_elite"
-      }
-
-      env {
-        name        = "POSTGRES_PASSWORD"
-        secret_name = "database-password"
-      }
-
-      env {
-        name  = "POSTGRES_DB"
-        value = "ctrl_alt_elite"
-      }
-
-      env {
-        name  = "PGDATA"
-        value = "/var/lib/postgresql/data/pgdata"
-      }
-
-      volume_mounts {
-        name = "postgres-data"
-        path = "/var/lib/postgresql/data"
-      }
-    }
-
   }
 
   ingress {
-    external_enabled           = true
+    external_enabled           = false
     allow_insecure_connections = false
     target_port                = 3001
 
@@ -248,6 +268,20 @@ locals {
     local.stripe_enabled ? { STRIPE_SECRET_KEY = "stripe-secret-key" } : {},
     local.stripe_webhook_enabled ? { STRIPE_WEBHOOK_SECRET = "stripe-webhook-secret" } : {},
   )
+
+  # Both apps need the tenant and client IDs; the IDs are only set when
+  # sign-in is enabled so a disabled deployment carries no Entra config.
+  entra_env = var.entra_staff_enabled ? {
+    ENTRA_TENANT_ID = var.entra_tenant_id
+    ENTRA_CLIENT_ID = var.entra_client_id
+  } : {}
+
+  frontend_app_name = "ctrl-alt-elite-frontend-cae"
+
+  # Must exactly match the redirect URI registered on the Entra app. Built from
+  # the frontend app's own address because var.frontend_origin is not
+  # guaranteed to be the public dev URL.
+  entra_redirect_uri = "https://${local.frontend_app_name}.${module.container_app_environment.container_app_environment_default_domain}/auth/microsoft/callback"
 
   database_password_uri_encoded = replace(
     urlencode(var.database_password),

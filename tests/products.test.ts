@@ -86,6 +86,7 @@ test('GET /api/products returns the product list as JSON', async () => {
     const response = await fetch(`${baseUrl}/api/products`);
 
     assert.equal(response.status, 200);
+    assert.equal(response.headers.has('x-powered-by'), false);
     assert.deepEqual(await listedProducts(response), [expectedProduct]);
   });
 });
@@ -113,6 +114,7 @@ test('GET /api/products reports database failures instead of returning products'
     async (baseUrl) => {
       const response = await fetch(`${baseUrl}/api/products`);
       assert.equal(response.status, 500);
+      assert.equal(response.headers.has('x-powered-by'), false);
       assert.deepEqual(await response.json(), {
         message: 'Unable to complete the request.',
       });
@@ -147,6 +149,7 @@ test('GET /api/products/:id returns 404 when the product is missing', async () =
     const response = await fetch(`${baseUrl}/api/products/missing`);
 
     assert.equal(response.status, 404);
+    assert.equal(response.headers.has('x-powered-by'), false);
     assert.deepEqual(await response.json(), { message: 'Product not found.' });
   });
 });
